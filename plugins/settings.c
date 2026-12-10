@@ -13,6 +13,7 @@
 static const struct { const char *id, *name, *description; } plugins[PLUGINS] = {
     [MESSAGE_LOGGER] = {"rustcord-message-logger", "MessageLogger", "Keeps deleted messages, in red, and the old versions of edited ones, in gray."},
     [SILENT_TYPING] = {"rustcord-silent-typing", "SilentTyping", "Nobody sees that you are typing."},
+    [NO_REPLY_MENTION] = {"rustcord-no-reply-mention", "NoReplyMention", "Replies do not ping the person, unless you turn the ping on for that reply."},
 };
 int rustcord_enabled[PLUGINS] = {[0 ... PLUGINS - 1] = 1};
 
