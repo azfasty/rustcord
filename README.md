@@ -19,6 +19,7 @@ Needs Node.js 24 or newer and gcc. Run `node rustcord.mjs` again to update.
 | `silent-typing` | Nobody sees that you are typing. |
 | `no-reply-mention` | Replies do not ping the person, unless you turn the ping on for that reply. Off by default. |
 | `clear-urls` | Removes trackers from the links you send, but not from the messages you edit. Off by default. |
+| `anonymise-file-names` | Replaces the names of the files you send with random letters. Discord itself still sees the real name. Off by default. |
 
 Turn them on and off in Phoenix's settings, on the "Plugins" page.
 
