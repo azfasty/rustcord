@@ -26,6 +26,20 @@ for (const file of readdirSync(join(root, "plugins")).filter(file => file.endsWi
 }
 writeFileSync(host, bytes, { mode });
 
+// Plugins written in C are preloaded into Phoenix.
+const sources = readdirSync(join(root, "plugins")).filter(file => file.endsWith(".c"));
+if (sources.length) {
+    execFileSync(
+        "gcc",
+        ["-shared", "-fPIC", "-O2", "-fexceptions", "-o", join(fresh, "rustcord.so"), ...sources.map(file => join(root, "plugins", file))],
+        { stdio: "inherit" }
+    );
+    writeFileSync(
+        join(fresh, "DiscordDevelopment"),
+        '#!/bin/sh\ndir="$(dirname "$(readlink -f "$0")")"\nLD_PRELOAD="$dir/rustcord.so" exec "$dir/bin/discord-phoenix" "$@"\n'
+    );
+}
+
 rmSync(build, { recursive: true, force: true });
 renameSync(fresh, build);
 console.log(`Ready: ${join(build, "DiscordDevelopment")}`);

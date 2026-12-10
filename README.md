@@ -9,15 +9,15 @@ node rustcord.mjs
 ./build/DiscordDevelopment
 ```
 
-Needs Node.js 24 or newer. Run `node rustcord.mjs` again to update.
+Needs Node.js 24 or newer and gcc. Run `node rustcord.mjs` again to update.
 
 ## Plugins
 
 | Plugin | What it does |
 | ------ | ------------ |
-| `message-logger` | Keeps deleted messages on screen. No "deleted" marker, no edit history, and they are lost on reload. |
+| `message-logger` | Keeps deleted messages on screen, in red. Messages received before RustCord started get a red "Message deleted" embed instead. Bulk deletions are kept but not marked. No edit history, and everything is lost on reload. |
 
-A plugin is a file in `plugins/` whose default export receives the Phoenix executable as a `Buffer`, edits it in place, returns how many patches it made, and throws if it finds nothing to patch. Delete the file to disable it.
+A patch plugin is a `.mjs` file in `plugins/` whose default export receives the Phoenix executable as a `Buffer`, edits it in place, returns how many patches it made, and throws if it finds nothing to patch. `.c` files in `plugins/` are compiled and preloaded into Phoenix. Delete a plugin's files to disable it.
 
 ## Warning
 
