@@ -1,0 +1,3 @@
+[submodule "vendor/phoenix-patcher"]
+	path = vendor/phoenix-patcher
+	url = https://github.com/Vendicated/DiscordPhoenixPatcher
