@@ -42,6 +42,23 @@ static void fake_dispatch(int64_t *result, void *state, Event *lookup, const cha
     result[0] = -2;
 }
 static void fake_commit(void) {}
+static int painted;
+static void *fake_paint(void *window, void *bounds, void *a, void *b, void *image, size_t frame, int grayscale) {
+    (void)window, (void)bounds, (void)a, (void)b, (void)image, (void)frame;
+    painted = grayscale;
+    return NULL;
+}
+// Draws an image inside message 83886080, the window keeping its ids in place or elsewhere.
+static int is_gray(int elsewhere, float width) {
+    static uint64_t window[0x3e08 / 8], ids[10] = {0, 1, 0, 0, 0, 5, 83886080};
+    uint64_t *stack = window + 0x3900 / 8;
+    memcpy(stack, ids, sizeof ids);
+    stack[0x500 / 8] = 2;
+    if (elsewhere) stack[0] = (uint64_t)ids, stack[1] = 2, stack[0x500 / 8] = 33;
+    rustcord_originals[PAINT_IMAGE] = fake_paint;
+    rustcord_paint_image((char *)window, (float[]){0, 0, width, 10}, NULL, NULL, NULL, 0, 0);
+    return painted;
+}
 static void fake_notify(void *handle, const uint64_t *event) { (void)handle; assert(event[0] == 9 && event[1] == 5); }
 
 int main(void) {
@@ -136,20 +153,19 @@ int main(void) {
     rustcord_originals[COMMIT] = fake_commit;
     rustcord_originals[NOTIFY] = fake_notify;
     on_delete = fake;
-    const char *url = "https://cdn.discordapp.com/attachments/5/77/a.png?ex=1";
-    parse("{\"id\":\"83886080\",\"content\":\"red\",\"attachments\":[{\"id\":\"76\"},{\"id\":\"77\"}]}");
-    assert(!is_gray(url, strlen(url)));
+    parse("{\"id\":\"83886080\",\"content\":\"red\"}");
+    assert(!is_gray(0, 100));
     send(1, "{\"id\":\"83886080\",\"channel_id\":\"5\"}");
-    assert(is_gray(url, strlen(url)) && !is_gray("/attachments/", 13) && !is_gray("/attachments/5/78/", 18) && !is_gray("", 0));
+    assert(is_gray(0, 100) && is_gray(1, 100) && !is_gray(0, 48));
     on_click((size_t[]){TOGGLE, 83886080});
     expect("MESSAGE_UPDATE {\"id\":\"83886080\",\"channel_id\":\"5\",\"content\":\"red\"}");
-    assert(!is_gray(url, strlen(url)));
+    assert(!is_gray(0, 100));
     on_click((size_t[]){TOGGLE, 83886080});
     expect("\"content\":\"red " R "\"}");
-    assert(is_gray(url, strlen(url)));
+    assert(is_gray(0, 100));
     on_click((size_t[]){CLEAR_CHANNEL, 5});
     expect("MESSAGE_DELETE {\"id\":\"83886080\",\"channel_id\":\"5\"}");
-    assert(!is_gray(url, strlen(url)));
+    assert(!is_gray(0, 100));
     int before = calls;
     on_click((size_t[]){CLEAR, 83886080});
     assert(calls == before);

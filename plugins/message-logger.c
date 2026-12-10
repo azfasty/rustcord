@@ -12,7 +12,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/uio.h>
 #include <unistd.h>
 
 // Pairs of unusual spaces, because Phoenix removes invisible characters from messages.
@@ -37,8 +36,6 @@ static struct Message {
     char *content, *history; // The content is NULL if unknown.
     int deleted, hidden;
 } cache[65536];
-static struct { uint64_t id, message; } attachments[65536]; // Same limit.
-static int gray_images; // Whether a message with files was deleted: without any, images are not searched.
 
 static const char *skip_string(const char *p, const char *end) {
     for (p++; p < end && *p != '"'; p++) if (*p == '\\') p++;
@@ -113,15 +110,6 @@ static void remember(Span json) {
     if (!id || !is_string(content)) return;
     pthread_mutex_lock(&lock);
     store(id, unquoted(content));
-    Span files = get(json, "attachments");
-    for (const char *p = files.at, *end = p + files.len; files.len && p < end;) {
-        if (*p != '{') { p++; continue; }
-        const char *next = skip_value(p, end);
-        if (next > end) break;
-        uint64_t file = number(get((Span){p, next - p}, "id"));
-        if (file) attachments[slot(file)].id = file, attachments[slot(file)].message = id;
-        p = next;
-    }
     pthread_mutex_unlock(&lock);
 }
 
@@ -185,7 +173,6 @@ static char *build_deletion(Span id, Span channel, Span guild, size_t *len) {
     message->channel = number(channel);
     message->guild = number(guild);
     message->deleted = 1;
-    for (size_t i = 0; i < sizeof attachments / sizeof *attachments && !gray_images; i++) gray_images = attachments[i].message == message->id;
     message->hidden = 0;
     char *json = build_update(message, len);
     pthread_mutex_unlock(&lock);
@@ -299,7 +286,7 @@ _Static_assert(sizeof(Run) == 144, "gpui's TextRun is 144 bytes");
 
 // Phoenix functions: the first ones are called through pointers, which are replaced. The menus are
 // also called directly, so their code is changed. The others are only called.
-enum { PARSE = 4, IMAGE, PAINT_IMAGE, REMOVE, HOOKS, MESSAGE_MENU = HOOKS, CHANNEL_MENU, DM_MENU, CONVERSATION_MENU, NEW_ITEM, GROW, GLOBAL, LOOKUP, DISPATCH, LOCK, COMMIT, NOTIFY, FUNCTIONS };
+enum { PARSE = 4, PAINT_IMAGE, REMOVE, HOOKS, MESSAGE_MENU = HOOKS, CHANNEL_MENU, DM_MENU, CONVERSATION_MENU, NEW_ITEM, GROW, GLOBAL, LOOKUP, DISPATCH, LOCK, COMMIT, NOTIFY, FUNCTIONS };
 __attribute__((visibility("hidden"))) void *rustcord_originals[FUNCTIONS];
 
 // Phoenix parses every message here, including the ones loaded when a channel opens.
@@ -448,6 +435,7 @@ static void add_item(Vec *menu, const char *label, size_t action, uint64_t id) {
     *(const void **)(item + 0x10) = click;
     *(const void **)(item + 0x18) = &functions;
     ((void (*)(void *, Text *, int, int))rustcord_originals[NEW_ITEM])(item + 0x20, &text, 0, 0);
+    item[0x20 + 0x1dd] = 2; // Red, like "Delete Message".
 }
 
 static int can_add_items(void) {
@@ -506,63 +494,22 @@ static Vec *conversation_menu(Vec *out, size_t a, size_t b, size_t c, const uint
 // Phoenix removes your own message here once Discord has deleted it. The deletion event does the rest.
 __attribute__((visibility("hidden"))) void rustcord_remove(void) {}
 
-static _Thread_local int gray;
-
-// Whether an image belongs to a deleted message.
-// shortcut: only files sent with a message, previews of links stay colored.
-static int is_gray(const char *url, size_t len) {
-    static const char part[] = "/attachments/";
-    const char *end = url + len, *p = memmem(url, len, part, sizeof part - 1);
-    uint64_t id = 0;
-    if (p) p = memchr(p + sizeof part - 1, '/', end - p - (sizeof part - 1)); // Skips the channel.
-    while (p && ++p < end && isdigit((unsigned char)*p)) id = id * 10 + (*p - '0');
-    if (!id) return 0;
+// Draws an image, in gray if it belongs to a deleted message. The window keeps the ids of the elements being
+// drawn, 40 bytes each with a number at 8, and one is the message's id: up to 32 in place, or else elsewhere.
+// shortcut: images up to 48 pixels wide stay colored, as avatars and emojis cannot be told apart.
+__attribute__((visibility("hidden"))) void *rustcord_paint_image(char *window, const float *bounds, void *a, void *b, void *image, size_t frame, int grayscale) {
+    const char *ids = window + 0x3900;
+    size_t count = *(const size_t *)(ids + 0x500);
+    if (count > 32) count = *(const size_t *)(ids + 8), ids = *(char *const *)ids;
     pthread_mutex_lock(&lock);
-    uint64_t owner = attachments[slot(id)].id == id ? attachments[slot(id)].message : 0;
-    const struct Message *message = &cache[slot(owner)];
-    int result = owner && message->id == owner && message->deleted && !message->hidden;
+    for (size_t i = 0; bounds[2] > 48 && !grayscale && i < count; i++) {
+        uint64_t id;
+        memcpy(&id, ids + i * 40 + 8, sizeof id);
+        const struct Message *message = &cache[slot(id)];
+        grayscale = id && message->id == id && message->deleted && !message->hidden;
+    }
     pthread_mutex_unlock(&lock);
-    return result;
-}
-
-static int copy_memory(const void *from, void *to, size_t len) {
-    struct iovec local = {to, len}, remote = {(void *)from, len};
-    return from && process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)len;
-}
-
-// Whether the words, or what they point to, hold the address of a deleted image: a pointer and a length.
-// The pointers are guesses, so they are read by the kernel, which fails instead of crashing.
-static int has_gray_url(const uint64_t *words, int count, int depth) {
-    char url[512];
-    for (int i = 0; i + 1 < count; i++) {
-        if (words[i + 1] < 40 || words[i + 1] >= 4096 || words[i] < 4096 || words[i] >> 47) continue;
-        size_t len = words[i + 1] < sizeof url ? words[i + 1] : sizeof url;
-        for (int skip = 0; skip <= 16; skip += 16) // Shared strings start with two counts.
-            if (copy_memory((char *)words[i] + skip, url, len) && is_gray(url, len)) return 1;
-    }
-    for (int i = 0; depth && i < count; i++) {
-        uint64_t pointed[16];
-        if (words[i] < 4096 || words[i] >> 47 || words[i] % 8) continue;
-        if (copy_memory((void *)words[i], pointed, sizeof pointed) && has_gray_url(pointed, 16, depth - 1)) return 1;
-    }
-    return 0;
-}
-
-// Draws an image element, which calls rustcord_paint_image. Its source, at 0x308, may be a Rust closure:
-// 4, an Arc (two counts then the values), and a table with the size of the values.
-__attribute__((visibility("hidden"))) void *rustcord_image(const char *element, void *a, void *b, void *c, void *d, void *e, void *f, void *g) {
-    const uint64_t *source = (const uint64_t *)(element + 0x308);
-    if (gray_images && element[0x300] == 0x1a && source[0] == 4) {
-        size_t size = ((const size_t *)source[2])[1] / 8;
-        gray = has_gray_url((const uint64_t *)source[1] + 2, size < 64 ? size : 64, 1);
-    }
-    void *result = ((void *(*)(const char *, void *, void *, void *, void *, void *, void *, void *))rustcord_originals[IMAGE])(element, a, b, c, d, e, f, g);
-    gray = 0;
-    return result;
-}
-
-__attribute__((visibility("hidden"))) void *rustcord_paint_image(void *window, void *bounds, void *a, void *b, void *image, size_t frame, int grayscale) {
-    return ((void *(*)(void *, void *, void *, void *, void *, size_t, int))rustcord_originals[PAINT_IMAGE])(window, bounds, a, b, image, frame, grayscale || gray);
+    return ((void *(*)(char *, const float *, void *, void *, void *, size_t, int))rustcord_originals[PAINT_IMAGE])(window, bounds, a, b, image, frame, grayscale);
 }
 
 // Keeps every argument, including those on the stack, and only replaces the runs (rcx and r8).
@@ -576,7 +523,7 @@ __attribute__((visibility("hidden"))) void *rustcord_paint_image(void *window, v
     "mov %rax, %rcx\nmov %r10, %r8\njmp *rustcord_originals+8*" #n "(%rip)\n"
 __asm__(".text\n" HOOK(0) HOOK(1) HOOK(2) HOOK(3));
 __asm__(".section .data.rel.ro,\"aw\"\n.balign 8\n.globl rustcord_hooks\n.hidden rustcord_hooks\nrustcord_hooks:\n"
-        ".quad rustcord_hook0, rustcord_hook1, rustcord_hook2, rustcord_hook3, rustcord_parse, rustcord_image, rustcord_paint_image, rustcord_remove\n.text\n");
+        ".quad rustcord_hook0, rustcord_hook1, rustcord_hook2, rustcord_hook3, rustcord_parse, rustcord_paint_image, rustcord_remove\n.text\n");
 __attribute__((visibility("hidden"))) extern void *const rustcord_hooks[HOOKS];
 
 // The start of each function. The first four receive a text in rdx and its runs in rcx and r8.
@@ -608,10 +555,6 @@ static const struct { const char *bytes; size_t len; } signatures[FUNCTIONS] = {
         "\x00\x00\x00\x00\x48\xc7\x44\x24\x10\x01\x00\x00\x00\x48\xc7\x44\x24\x18\x00\x00\x00\x00\xc6\x44"
         "\x24\x50\x80\x48\x89\x4c\x24\x60\x4c\x89\x44\x24\x68\x4c\x89\x4c\x24\x58\x48\x8d\x44\x24\x58\x48"
         "\x89\x04\x24\x48\x8d\xbc\x24\x20\x03\x00"),
-    SIGNATURE( // image element
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\xb8\x05\x00\x00\x48\x89\x4c\x24\x20\x49\x89"
-        "\xfd\x0f\xb6\x87\xd8\x02\x00\x00\x3d\xfe\x00\x00\x00\x74\x3b\x3d\xff\x00\x00\x00\x75\x19\x49\x8b"
-        "\x85\xe0\x02\x00\x00\x48\xff\x00\x0f\x84\xcb\x24\x00\x00\x4d\x8b"),
     SIGNATURE( // paint image
         "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x28\x03\x00\x00\x4c\x89\xc3\x49\x89\xd4\x4c"
         "\x89\x84\x24\xc8\x01\x00\x00\xf3\x0f\x7e\x06\xf3\x0f\x7e\x1a\x66\x0f\x6f\xe0\x66\x0f\x72\xe4\x1f"
