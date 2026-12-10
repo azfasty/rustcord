@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 
-enum { MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, PLUGINS };
+enum { MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
 

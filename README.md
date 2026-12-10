@@ -17,7 +17,8 @@ Needs Node.js 24 or newer and gcc. Run `node rustcord.mjs` again to update.
 | ------ | ------------ |
 | `message-logger` | Keeps deleted messages on screen, in red with their images in gray, and shows the old versions of edited messages above the new one, in gray. Right-click a message to hide, show or clear its log, or a channel to clear all its logs. Deleted messages it never saw get a red "Message deleted" embed instead. Your own and bots' messages have no edit history. Everything is lost on restart. |
 | `silent-typing` | Nobody sees that you are typing. |
-| `no-reply-mention` | Replies do not ping the person, unless you turn the ping on for that reply. |
+| `no-reply-mention` | Replies do not ping the person, unless you turn the ping on for that reply. Off by default. |
+| `clear-urls` | Removes trackers from the links you send, but not from the messages you edit. Off by default. |
 
 Turn them on and off in Phoenix's settings, on the "Plugins" page.
 

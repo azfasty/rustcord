@@ -10,7 +10,7 @@ int main(void) {
     char dir[] = "/tmp/rustcord-test-XXXXXX", path[64];
     assert(mkdtemp(dir));
     setenv("XDG_CONFIG_HOME", dir, 1);
-    snprintf(path, sizeof path, "%s/rustcord-disabled", dir);
+    snprintf(path, sizeof path, "%s/rustcord.conf", dir);
     functions[REDRAW].original = fake_redraw;
     functions[TITLE].original = fake_title;
     functions[IS_VISIBLE].original = fake_visible;

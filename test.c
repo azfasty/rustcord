@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <sys/stat.h>
 
-int rustcord_enabled[PLUGINS] = {1, 1, 1};
+int rustcord_enabled[PLUGINS] = {[MESSAGE_LOGGER] = 1};
 
 #define R RED_MARK
 #define G GRAY_MARK

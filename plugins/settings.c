@@ -1,5 +1,5 @@
 // The "Plugins" page in Phoenix's settings. It takes the place of a page that only Discord's staff can
-// see. Plugins that are turned off are listed in ~/.config/rustcord-disabled.
+// see. Which plugins are on is kept in ~/.config/rustcord.conf.
 #define _GNU_SOURCE
 #include <link.h>
 #include <stdint.h>
@@ -14,8 +14,9 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [MESSAGE_LOGGER] = {"rustcord-message-logger", "MessageLogger", "Keeps deleted messages, in red, and the old versions of edited ones, in gray."},
     [SILENT_TYPING] = {"rustcord-silent-typing", "SilentTyping", "Nobody sees that you are typing."},
     [NO_REPLY_MENTION] = {"rustcord-no-reply-mention", "NoReplyMention", "Replies do not ping the person, unless you turn the ping on for that reply."},
+    [CLEAR_URLS] = {"rustcord-clear-urls", "ClearURLs", "Removes trackers from the links you send."},
 };
-int rustcord_enabled[PLUGINS] = {[0 ... PLUGINS - 1] = 1};
+int rustcord_enabled[PLUGINS] = {[MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1};
 
 static void *title(void *out, int page);
 static int is_visible(unsigned char page, size_t flags);
@@ -68,8 +69,8 @@ static uint32_t view_id[2];
 static FILE *open_config(const char *mode) {
     char path[4096];
     const char *config = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-    if (config && *config) snprintf(path, sizeof path, "%s/rustcord-disabled", config);
-    else snprintf(path, sizeof path, "%s/.config/rustcord-disabled", home ? home : "");
+    if (config && *config) snprintf(path, sizeof path, "%s/rustcord.conf", config);
+    else snprintf(path, sizeof path, "%s/.config/rustcord.conf", home ? home : "");
     return fopen(path, mode);
 }
 
@@ -78,8 +79,10 @@ static void load(void) {
     FILE *file = open_config("r");
     if (!file) return;
     while (fgets(line, sizeof line, file)) {
-        line[strcspn(line, "\n")] = 0;
-        for (int n = 0; n < PLUGINS; n++) if (!strcmp(line, plugins[n].name)) rustcord_enabled[n] = 0;
+        char *value = strchr(line, '=');
+        if (!value) continue;
+        *value++ = 0;
+        for (int n = 0; n < PLUGINS; n++) if (!strcmp(line, plugins[n].name)) rustcord_enabled[n] = *value == '1';
     }
     fclose(file);
 }
@@ -87,7 +90,7 @@ static void load(void) {
 static void save(void) {
     FILE *file = open_config("w");
     if (!file) { perror("RustCord: settings not saved"); return; }
-    for (int n = 0; n < PLUGINS; n++) if (!rustcord_enabled[n]) fprintf(file, "%s\n", plugins[n].name);
+    for (int n = 0; n < PLUGINS; n++) fprintf(file, "%s=%d\n", plugins[n].name, rustcord_enabled[n]);
     if (fclose(file)) perror("RustCord: settings not saved");
 }
 
