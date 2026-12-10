@@ -16,6 +16,7 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [NO_REPLY_MENTION] = {"rustcord-no-reply-mention", "NoReplyMention", "Replies do not ping the person, unless you turn the ping on for that reply."},
     [CLEAR_URLS] = {"rustcord-clear-urls", "ClearURLs", "Removes trackers from the links you send."},
     [ANONYMISE_FILE_NAMES] = {"rustcord-anonymise-file-names", "AnonymiseFileNames", "Replaces the names of the files you send with random letters. Discord itself still sees the real name."},
+    [UNINDENT] = {"rustcord-unindent", "Unindent", "Removes the extra indentation of the code blocks you send."},
 };
 int rustcord_enabled[PLUGINS] = {[MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1};
 

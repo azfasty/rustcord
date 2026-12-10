@@ -1,4 +1,5 @@
 #include "plugins/clear-urls.c"
+#include "plugins/unindent.c"
 #include <assert.h>
 #include <stdlib.h>
 
@@ -32,5 +33,11 @@ int main(void) {
     expect("see http://a.com/?a=1&utm_source=x, https://youtu.be/v?si=q&t=30 é", "see http://a.com/?a=1, https://youtu.be/v?t=30 é");
     expect("[t](https://x.com/u/status/1?s=20&t=z) <https://www.youtube.com/watch?v=1&feature=s>", "[t](https://x.com/u/status/1) <https://www.youtube.com/watch?v=1>");
     expect("||https://www.amazon.fr/dp/1?pd_rd_w=1&th=1||", "||https://www.amazon.fr/dp/1?th=1||");
+    rustcord_enabled[CLEAR_URLS] = 0;
+    rustcord_enabled[UNINDENT] = 1;
+    const char *const kept[] = {"", "`", "```", "``````", "  a", "```a```", "``` a\n  b", "```c\na\n  b\n```", "```\n\ta\n  b```", "```\n\n```"};
+    for (size_t i = 0; i < sizeof kept / sizeof *kept; i++) expect(kept[i], kept[i]);
+    expect("  x ```c\n    if (a)\n      b;\n\n  ```  y", "  x ```c\nif (a)\n  b;\n\n```  y");
+    expect("```\n\ta\n\t\tb``` ```\n c```", "```\na\n\tb``` ```\nc```");
     puts("TEST_CLEAR_URLS_OK");
 }

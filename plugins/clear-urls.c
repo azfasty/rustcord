@@ -7,6 +7,7 @@
 
 typedef struct { size_t capacity; char *at; size_t len; } String;
 
+__attribute__((visibility("hidden"))) size_t rustcord_unindent(char *text, size_t len);
 static void *write_message(char *message, void *out);
 static Function function = FUNCTION( // a new message, to JSON
         "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x88\x00\x00\x00\x48\x89\xfb\x48\x8b\x57\x10", write_message, NULL);
@@ -85,7 +86,9 @@ static size_t clear(char *text, size_t len) {
 
 static void *write_message(char *message, void *out) {
     String *content = (String *)(message + 0xe0);
-    if (rustcord_enabled[CLEAR_URLS] && content->at && content->len <= content->capacity) content->len = clear(content->at, content->len);
+    int valid = content->at && content->len <= content->capacity;
+    if (valid && rustcord_enabled[CLEAR_URLS]) content->len = clear(content->at, content->len);
+    if (valid && rustcord_enabled[UNINDENT]) content->len = rustcord_unindent(content->at, content->len);
     return ((void *(*)(char *, void *))function.original)(message, out);
 }
 
