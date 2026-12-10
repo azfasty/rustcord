@@ -13,6 +13,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include "rustcord.h"
 
 // Pairs of unusual spaces, because Phoenix removes invisible characters from messages.
 #ifndef RED_MARK
@@ -25,7 +26,7 @@ typedef struct { const char *name; size_t name_len; const char *json; size_t jso
 typedef void *(*Handler)(void *out, void *state, Event *event, void *extra);
 typedef struct { const char *at; size_t len; } Span;
 
-static Handler on_update, on_delete;
+static Handler on_update, on_delete, on_delete_bulk;
 static _Thread_local int rewriting; // Phoenix parses our own edits too: they must not be remembered.
 static _Thread_local enum { RECEIVED, EDIT, DELETE } sending; // What an event from our buttons does.
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -246,6 +247,7 @@ static void *update_with(void *out, void *state, Event *event, void *extra, cons
 }
 
 static void *update_hook(void *out, void *state, Event *event, void *extra) {
+    if (!rustcord_enabled[MESSAGE_LOGGER]) return on_update(out, state, event, extra);
     size_t len;
     char *json = build_edit((Span){event->json, event->json_len}, &len);
     return update_with(out, state, event, extra, json ? json : event->json, json ? len : event->json_len);
@@ -254,6 +256,7 @@ static void *update_hook(void *out, void *state, Event *event, void *extra) {
 static void *delete_hook(void *out, void *state, Event *event, void *extra) {
     if (sending == DELETE) return on_delete(out, state, event, extra);
     if (sending == EDIT) return update_with(out, state, event, extra, event->json, event->json_len);
+    if (!rustcord_enabled[MESSAGE_LOGGER]) return on_delete(out, state, event, extra);
     Span json = {event->json, event->json_len};
     size_t len;
     char *edit = build_deletion(get(json, "id"), get(json, "channel_id"), get(json, "guild_id"), &len);
@@ -261,6 +264,7 @@ static void *delete_hook(void *out, void *state, Event *event, void *extra) {
 }
 
 static void *bulk_hook(void *out, void *state, Event *event, void *extra) {
+    if (!rustcord_enabled[MESSAGE_LOGGER]) return on_delete_bulk(out, state, event, extra);
     Span json = {event->json, event->json_len}, ids = get(json, "ids");
     const char *end = ids.at + ids.len, *previous = NULL;
     size_t len = 0, previous_len = 0;
@@ -492,7 +496,9 @@ static Vec *conversation_menu(Vec *out, size_t a, size_t b, size_t c, const uint
 }
 
 // Phoenix removes your own message here once Discord has deleted it. The deletion event does the rest.
-__attribute__((visibility("hidden"))) void rustcord_remove(void) {}
+__attribute__((visibility("hidden"))) void rustcord_remove(size_t a, size_t b, size_t c, size_t d, size_t e, size_t f) {
+    if (!rustcord_enabled[MESSAGE_LOGGER]) ((void (*)(size_t, size_t, size_t, size_t, size_t, size_t))rustcord_originals[REMOVE])(a, b, c, d, e, f);
+}
 
 // Draws an image, in gray if it belongs to a deleted message. The window keeps the ids of the elements being
 // drawn, 40 bytes each with a number at 8, and one is the message's id: up to 32 in place, or else elsewhere.
@@ -677,6 +683,7 @@ static int hook(struct dl_phdr_info *info, size_t size, void *done) {
             if (mprotect((void *)first, (uintptr_t)(entry + 4) - first, PROT_READ | PROT_WRITE)) return 1;
             on_update = entry[3].handler;
             on_delete = entry[1].handler;
+            on_delete_bulk = entry[2].handler;
             entry[1].handler = delete_hook;
             entry[2].handler = bulk_hook;
             entry[3].handler = update_hook;

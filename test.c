@@ -2,6 +2,8 @@
 #include <assert.h>
 #include <sys/stat.h>
 
+int rustcord_enabled[PLUGINS] = {1, 1};
+
 #define R RED_MARK
 #define G GRAY_MARK
 #define OTHER "\"author\":{\"id\":\"9\"}"
@@ -169,6 +171,17 @@ int main(void) {
     int before = calls;
     on_click((size_t[]){CLEAR, 83886080});
     assert(calls == before);
+
+    // Turned off, events reach Phoenix as they are.
+    rustcord_enabled[MESSAGE_LOGGER] = 0;
+    on_delete_bulk = fake;
+    const char *const events[] = {"", "{\"id\":\"83886080\",\"channel_id\":\"5\"}", "{\"ids\":[\"83886080\"],\"channel_id\":\"5\"}", "{\"id\":\"83886080\",\"content\":\"new\",\"edited_timestamp\":\"t\"," OTHER "}"};
+    for (int i = 1; i < 4; i++) {
+        char expected[256];
+        send(i, events[i]);
+        snprintf(expected, sizeof expected, "%s %s", table[i].name, events[i]);
+        assert(!strcmp(last, expected));
+    }
 
     puts("TEST_C_OK");
 }
