@@ -1,13 +1,10 @@
-// The "Plugins" page in Phoenix's settings. It takes the place of a page that only Discord's staff can
-// see. Which plugins are on is kept in ~/.config/rustcord.conf.
+// The Plugins page in the settings, in place of one that only Discord's staff can see.
+// Choices are saved in ~/.config/rustcord.conf.
 #define _GNU_SOURCE
-#include <link.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
-#include <unistd.h>
 #include "rustcord.h"
 
 static const struct { const char *id, *name, *description; } plugins[PLUGINS] = {
@@ -26,45 +23,39 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context);
 
 enum { TITLE, IS_VISIBLE, DRAW, NEW_SWITCH, SET_LABEL, SET_DESCRIPTION, SET_TITLE, ADD_SWITCH, TO_ELEMENT, REDRAW, FUNCTIONS };
 static Function functions[FUNCTIONS] = {
-    [TITLE] = FUNCTION( // name of a page
-        "\x53\x48\x83\xec\x20\x48\x89\xfb\x40\x0f\xb6\xc6\x48\x8d\x0d\xdf\xe1\xaa\xf3\x48\x63\x04\x81\x48", title, NULL),
-    [IS_VISIBLE] = FUNCTION( // whether a page is in the sidebar
-        "\x48\xb9\x00\x00\x00\x00\x00\x01\x00\x00\x40\xf6\xc6\x01\x74\x20\xb0\x01\x40\x80\xff\x18\x74\x17", is_visible, NULL),
-    [DRAW] = FUNCTION( // staff page
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x28\x08\x00\x00\x48\x89\xcd\x49\x89\xd5\x49", draw, NULL),
-    [NEW_SWITCH] = FUNCTION( // new switch
-        "\x55\x53\x48\x81\xec\xf8\x03\x00\x00\x89\xcd\x48\x89\xfb\xc6\x44\x24\x08\x18\x48\x89\x74\x24\x10", NULL, NULL),
-    [SET_LABEL] = FUNCTION( // switch label
-        "\x41\x56\x53\x48\x81\xec\xd8\x03\x00\x00\x48\x89\xf3\x49\x89\xfe\x48\x8d\x84\x24\xf0\x01\x00\x00"
-        "\xb9\xe8\x01\x00\x00\x48\x89\xc7\xf3\xa4\x48\x8d\x7c\x24\x08\x48\x89\xc6\xff\x15\x74\x46\xc1\x0d", NULL, NULL),
-    [SET_DESCRIPTION] = FUNCTION( // switch description
-        "\x41\x56\x53\x48\x81\xec\xd8\x03\x00\x00\x48\x89\xf3\x49\x89\xfe\x48\x8d\x84\x24\xf0\x01\x00\x00"
-        "\xb9\xe8\x01\x00\x00\x48\x89\xc7\xf3\xa4\x48\x8d\x7c\x24\x08\x48\x89\xc6\xff\x15\x60\x3f\xc1\x0d", NULL, NULL),
-    [SET_TITLE] = FUNCTION( // section title
-        "\x55\x41\x57\x41\x56\x53\x48\x83\xec\x38\x48\x89\xf3\x49\x89\xfe\x40\x8a\x2a\x40\x80\xfd\xff\x74"
-        "\x3c\x49\x89\xd7\x49\xff\xc7\x48\x8d\x7c\x24\x20\x40\x88\x2f\x41\x0f\x10\x07\x0f\x11\x47\x01\x49"
-        "\x8b\x47\x0f\x48\x89\x47\x10\xff\x15\x13\xc6\xc4\x0d\x48\x85\xd2", NULL, NULL),
-    [ADD_SWITCH] = FUNCTION( // add a switch to a section
-        "\x41\x56\x53\x48\x83\xec\x48\x48\x89\xf3\x49\x89\xfe\x48\x8d\x05\x6c\x0c\x1c\x0d\x48\x89\xe7\x48", NULL, NULL),
-    [TO_ELEMENT] = FUNCTION( // section to element
-        "\x53\x48\x81\xec\xd0\x03\x00\x00\x48\x89\xfb\x0f\x10\x46\x60\x0f\x11\x84\x24\x98\x03\x00\x00\x0f"
-        "\x10\x46\x50\x0f\x11\x84\x24\x88\x03\x00\x00\x0f\x10\x46\x40\x0f\x11\x84\x24\x78\x03\x00\x00\x0f"
-        "\x10\x06\x0f\x10\x4e\x10\x0f\x10\x56\x20\x0f\x10\x5e\x30\x0f\x11\x9c\x24\x68\x03\x00\x00\x0f\x11"
-        "\x94\x24\x58\x03\x00\x00\x0f\x11\x8c\x24\x48\x03\x00\x00\x0f\x11\x84\x24\x38\x03\x00\x00\xc7\x84"
-        "\x24\xb8\x03\x00\x00\x00\x00\x00\x00\x48\xc7\x44\x24\x18\x02\x00\x00\x00\x48\xc7\x84\x24\xc0\x03"
-        "\x00\x00\x00\x00\x00\x00\x48\xc7\x44\x24\x08\x00\x00\x00\x00\xc6\x84\x24\xc8\x03\x00\x00\x00\x48"
-        "\xc7\x84\x24\x98\x02\x00\x00\x02\x00\x00\x00\x48\x8d\x05\x2e\x72", NULL, NULL),
-    [REDRAW] = FUNCTION( // redraw a view
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\xc8\x00\x00\x00\x89\xd1\x89\xf2\x49\x89\xfe", NULL, NULL),
+    [TITLE] = {"name of a page",
+        "53 48 83 ec 20 48 89 fb 40 0f b6 c6 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 48 8d 05 ?? ?? ?? ?? 49 "
+        "89 e0 49 89 00 49 c7 40 08 08 00 00 00 49 c7 40 10 01 00 00 00 49 c7 40 18 00 00 00 00 48 8d 35 ?? ?? ?? ?? "
+        "48 b9 be 2e df fa a9 40 c0 48 ba 16 00 00 00 e9 ?? ?? ?? ??", title, 0, NULL},
+    [IS_VISIBLE] = {"is a page in the sidebar",
+        "48 b9 00 00 00 00 00 00 00 01 48 89 f0 48 c1 e8 28 83 e0 01 40 f6 c6 01", is_visible, 17, NULL},
+    [DRAW] = {"draw the staff page",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c6 48 89 cb 48 89 d5 49 89 f5 48 89 7c 24 08 4c 8d "
+        "bc 24 00 01 00 00", draw, 0, NULL},
+    [NEW_SWITCH] = {"new switch",
+        "55 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 48 89 fb c6 44 24 10 18 48 89 74 24 18 48 89 54 24 20", NULL, 0, NULL},
+    [SET_LABEL] = {"set the label of a switch",
+        "41 57 41 56 41 55 41 54 53 49 89 d4 48 89 f3 49 89 fe 4c 8d ae 98 00 00 00 0f b6 86 98 00 00 00 3c ff", NULL, 0, NULL},
+    [SET_DESCRIPTION] = {"set the description of a switch",
+        "41 57 41 56 41 54 53 50 49 89 d7 48 89 f3 49 89 fe 4c 8d a6 b0 00 00 00 4c 89 e7 e8 b8 9b 2a fb", NULL, 0, NULL},
+    [SET_TITLE] = {"set the title of a section",
+        "55 41 57 41 56 41 54 53 48 83 ec 30 48 89 f3 49 89 fe 44 8a 22 41 80 fc ff 74 3f 49 89 d7 49 ff c7 48 8d 7c "
+        "24 18 44 88 27 41 0f 10 07 0f 11 47 01 49 8b 47 0f 48 89 47 10 ff 15 69", NULL, 0, NULL},
+    [ADD_SWITCH] = {"add a switch to a section",
+        "41 56 53 48 83 ec 48 48 89 f3 49 89 fe 48 8d 05 9a 8a af 0f", NULL, 0, NULL},
+    [TO_ELEMENT] = {"section to element",
+        "53 48 81 ec f0 03 00 00 48 89 fb 48 8d bc 24 30 03 00 00 ba 90 00 00 00 ff 15 02 85", NULL, 0, NULL},
+    [REDRAW] = {"redraw a view",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d1 89 f2 49 89 fe 89 34 24 89 4c 24 04", NULL, 0, NULL},
 };
-#define PAGE 0x18
+#define PAGE 0x19
 
 // Rust values, as Phoenix lays them out.
 typedef struct { uint64_t tag; const char *at; size_t len; } Text; // A static SharedString.
 typedef struct { size_t strong, weak, plugin; } Click; // An Rc<dyn Fn>.
-typedef struct { uint64_t id[0x240 / 8]; const void *click, *click_functions; char rest[8]; } Switch;
-typedef struct { size_t capacity; const void *children; size_t len; unsigned char texts[3][24]; const void *location; uint64_t style; } Section;
-_Static_assert(sizeof(Switch) == 0x258 && sizeof(Section) == 0x70, "Phoenix's sizes");
+typedef struct { uint64_t element[0x1f0 / 8], texts[0x58 / 8]; const void *click, *click_functions; uint64_t checked; } Switch;
+typedef struct { size_t capacity; const void *children; size_t len; unsigned char texts[3][24]; const void *location; uint64_t unknown[4], style; } Section;
+_Static_assert(sizeof(Switch) == 0x260 && sizeof(Section) == 0x90, "Phoenix's sizes");
 
 static uint32_t view_id[2];
 
@@ -115,22 +106,28 @@ static int is_visible(unsigned char page, size_t flags) {
 
 static Text text(const char *string) { return (Text){0x18, string, strlen(string)}; }
 
+// Labels and descriptions belong to the element, which Phoenix moves.
+static void set_text(Switch *full, int function, const char *string) {
+    uint64_t element[0x1f0 / 8];
+    Text value = text(string);
+    ((void (*)(void *, void *, Text *))functions[function].original)(element, full->element, &value);
+    memcpy(full->element, element, sizeof element);
+}
+
 static void *draw(void *out, void *view, void *window, const uint64_t *context) {
     static const struct { const char *file; size_t len; uint32_t line, column; } location = {"rustcord", 8, 1, 1};
     static const struct { void *drop; size_t size, align; void (*call[3])(const size_t *, int, void *, void *); } click_functions = {NULL, 8, 8, {on_switch, on_switch, on_switch}};
     static Click clicks[PLUGINS];
     (void)view, (void)window;
     memcpy(view_id, context + 1, sizeof view_id);
-    Section untitled = {0, (void *)8, 0, {{0xff}, {0xff}, {0xff}}, &location, 3}, section, next;
+    Section untitled = {0, (void *)8, 0, {{0xff}, {0xff}, {0xff}}, &location, {0}, 3}, section, next;
     Text label = text("Plugins");
     ((void (*)(void *, void *, Text *))functions[SET_TITLE].original)(&section, &untitled, &label);
     for (size_t n = 0; n < PLUGINS; n++) {
-        Switch plain, labelled, full;
-        ((void (*)(void *, const char *, size_t, int))functions[NEW_SWITCH].original)(&plain, plugins[n].id, strlen(plugins[n].id), rustcord_enabled[n]);
-        label = text(plugins[n].name);
-        ((void (*)(void *, void *, Text *))functions[SET_LABEL].original)(&labelled, &plain, &label);
-        label = text(plugins[n].description);
-        ((void (*)(void *, void *, Text *))functions[SET_DESCRIPTION].original)(&full, &labelled, &label);
+        Switch full;
+        ((void (*)(void *, const char *, size_t, int))functions[NEW_SWITCH].original)(&full, plugins[n].id, strlen(plugins[n].id), rustcord_enabled[n]);
+        set_text(&full, SET_LABEL, plugins[n].name);
+        set_text(&full, SET_DESCRIPTION, plugins[n].description);
         clicks[n] = (Click){1 << 30, 1 << 30, n}; // Never freed by Phoenix.
         full.click = &clicks[n];
         full.click_functions = &click_functions;
@@ -141,46 +138,7 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context) 
     return out;
 }
 
-typedef struct { Function *functions; int count; } Request;
-
-static int find(struct dl_phdr_info *info, size_t size, void *data) {
-    (void)size;
-    Request *request = data;
-    for (int i = 0; i < info->dlpi_phnum; i++) {
-        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_X)) continue;
-        for (Function *f = request->functions; f < request->functions + request->count; f++)
-            if (!f->original) f->original = memmem((void *)(info->dlpi_addr + ph->p_vaddr), ph->p_filesz, f->bytes, f->len);
-    }
-    return 1; // The first object is the main program.
-}
-
-// Each function is called through pointers, so replacing them is enough.
-static int replace(struct dl_phdr_info *info, size_t size, void *data) {
-    (void)size;
-    Request *request = data;
-    uintptr_t page = sysconf(_SC_PAGESIZE);
-    for (int i = 0; i < info->dlpi_phnum; i++) {
-        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
-        void **p = (void **)((info->dlpi_addr + ph->p_vaddr + 7) & ~7ul);
-        void **end = (void **)(info->dlpi_addr + ph->p_vaddr + ph->p_filesz);
-        for (; p + 1 <= end; p++)
-            for (Function *f = request->functions; f < request->functions + request->count; f++)
-                if (f->hook && *p == f->original && !mprotect((void *)((uintptr_t)p & -page), page, PROT_READ | PROT_WRITE)) *p = f->hook;
-    }
-    return 1;
-}
-
-int rustcord_hook(Function *list, int count) {
-    Request request = {list, count};
-    dl_iterate_phdr(find, &request);
-    for (int n = 0; n < count; n++) if (!list[n].original) return 0;
-    dl_iterate_phdr(replace, &request);
-    return 1;
-}
-
-__attribute__((constructor)) static void start_settings(void) {
+void rustcord_start_settings(void) {
     load();
-    fputs(rustcord_hook(functions, FUNCTIONS) ? "RustCord: settings ready\n" : "RustCord: settings did not find all their functions\n", stderr);
+    rustcord_hook("Plugins page", functions, FUNCTIONS);
 }

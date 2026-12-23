@@ -1,8 +1,9 @@
-#include "plugins/anonymise-file-names.c"
+#include "../plugins/anonymise-file-names.c"
 #include <assert.h>
+#include <stdio.h>
 
 int rustcord_enabled[PLUGINS];
-int rustcord_hook(Function *list, int count) { (void)list, (void)count; return 1; }
+void rustcord_hook(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; }
 static void *fake_write(char *file, void *out) { return file == out ? file : NULL; }
 
 // Sends a file and checks that only these bytes changed.

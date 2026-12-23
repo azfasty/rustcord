@@ -1,7 +1,5 @@
-// Keeps deleted messages, in red, and the old versions of edited ones, in gray. Preloaded into
-// Phoenix, it swaps the MESSAGE_* handlers in the event table (see message-logger.mjs) and turns
-// deletions into edits. The new text holds marks, and lines drawn with a mark change color.
-// Right-click menus get buttons that send Phoenix more of these events.
+// Keeps deleted messages in red and the old versions of edited ones in gray. Deletions are turned
+// into edits whose text holds marks, and lines drawn with a mark change color.
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <inttypes.h>
@@ -15,7 +13,7 @@
 #include <unistd.h>
 #include "rustcord.h"
 
-// Pairs of unusual spaces, because Phoenix removes invisible characters from messages.
+// Unusual spaces, because Phoenix removes invisible characters.
 #ifndef RED_MARK
 #define RED_MARK "\xe2\x80\x86\xe2\x80\x86" // U+2006, U+2006
 #endif
@@ -28,13 +26,12 @@ typedef struct { const char *at; size_t len; } Span;
 
 static Handler on_update, on_delete, on_delete_bulk;
 static _Thread_local int rewriting; // Phoenix parses our own edits too: they must not be remembered.
-static _Thread_local enum { RECEIVED, EDIT, DELETE } sending; // What an event from our buttons does.
+static _Thread_local enum { RECEIVED, EDIT, DELETE } sending; // Set by our buttons.
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-// Contents are raw JSON strings, without quotes.
-// shortcut: a message may evict another one, raise the size if deleted messages miss their text.
+// Contents are raw JSON strings, without quotes. Messages can share a slot, the last one wins.
 static struct Message {
     uint64_t id, channel, guild;
-    char *content, *history; // The content is NULL if unknown.
+    char *content, *history; // NULL if unknown.
     int deleted, hidden;
 } cache[65536];
 
@@ -43,7 +40,7 @@ static const char *skip_string(const char *p, const char *end) {
     return p + 1;
 }
 
-// The end of a JSON value, which may be past the end if it is cut short.
+// Goes past the end if the value is cut short.
 static const char *skip_value(const char *p, const char *end) {
     int depth = 0;
     while (p < end) {
@@ -62,7 +59,6 @@ static const char *skip_space(const char *p, const char *end) {
     return p;
 }
 
-// Raw value of a top-level key in a JSON object, or an empty span.
 static Span get(Span json, const char *key) {
     const char *p = skip_space(json.at, json.at + json.len), *end = json.at + json.len;
     size_t key_len = strlen(key);
@@ -114,9 +110,8 @@ static void remember(Span json) {
     pthread_mutex_unlock(&lock);
 }
 
-// Writes a text with marks at every line end, and instead of the spaces after plain words, since
-// emojis and mentions can split a line into several texts. Spaces after words with special
-// characters stay, so that links and markdown keep working.
+// Emojis and mentions can split a line into several texts, so marks also replace the spaces after
+// plain words. Other spaces stay, or links and markdown would break.
 static void write_marked(FILE *out, const char *p, const char *mark) {
     while (*p) {
         size_t line = 0;
@@ -146,7 +141,6 @@ static void write_ids(FILE *out, const struct Message *message) {
     if (message->guild) fprintf(out, ",\"guild_id\":\"%" PRIu64 "\"", message->guild);
 }
 
-// The edit that shows a logged message. NULL if out of memory.
 static char *build_update(const struct Message *message, size_t *len) {
     char *json = NULL;
     FILE *out = open_memstream(&json, len);
@@ -159,14 +153,13 @@ static char *build_update(const struct Message *message, size_t *len) {
         else write_marked(out, *message->content ? message->content : "Message deleted", RED_MARK);
         fputc('"', out);
     } else {
-        // The text is unknown, and setting one would erase it: mark the message with an embed.
+        // Setting a text would erase the real one, so add an embed.
         fputs(",\"embeds\":[{\"type\":\"rich\",\"color\":15548997,\"description\":\"Message deleted\"}]", out);
     }
     fputc('}', out);
     return fclose(out) ? NULL : json;
 }
 
-// The edit that replaces a deletion. NULL if the event is not understood.
 static char *build_deletion(Span id, Span channel, Span guild, size_t *len) {
     if (!number(id) || !number(channel)) return NULL;
     pthread_mutex_lock(&lock);
@@ -183,11 +176,11 @@ static char *build_deletion(Span id, Span channel, Span guild, size_t *len) {
 // Own messages must not be changed: editing one would send its history to everyone.
 static int is_own(Span author) {
     Span id = get(author, "id");
-    const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    const char *config = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
     char path[4096], accounts[65536];
     if (!is_string(id)) return 1;
-    if (data && *data) snprintf(path, sizeof path, "%s/discord-phoenix/accounts.json", data);
-    else snprintf(path, sizeof path, "%s/.local/share/discord-phoenix/accounts.json", home ? home : "");
+    if (config && *config) snprintf(path, sizeof path, "%s/discord/phoenix/accounts.json", config);
+    else snprintf(path, sizeof path, "%s/.config/discord/phoenix/accounts.json", home ? home : "");
     FILE *file = fopen(path, "r");
     if (!file) return 1;
     size_t len = fread(accounts, 1, sizeof accounts, file);
@@ -195,7 +188,6 @@ static int is_own(Span author) {
     return len < 3 || len == sizeof accounts || memmem(accounts, len, id.at, id.len);
 }
 
-// The same update with the old versions above the new text, or NULL if there are none.
 static char *build_edit(Span json, size_t *len) {
     uint64_t id = number(get(json, "id"));
     Span content = get(json, "content"), author = get(json, "author"), bot = get(author, "bot");
@@ -235,7 +227,7 @@ static char *build_edit(Span json, size_t *len) {
     return result;
 }
 
-// Runs Phoenix's update handler on our JSON, which is leaked: Phoenix may still point into it.
+// The JSON is never freed: Phoenix may still point into it.
 static void *update_with(void *out, void *state, Event *event, void *extra, const char *json, size_t len) {
     Event saved = *event;
     *event = (Event){"MESSAGE_UPDATE", 14, json, len};
@@ -275,7 +267,7 @@ static void *bulk_hook(void *out, void *state, Event *event, void *extra) {
         char *edit = build_deletion((Span){p, next - p}, get(json, "channel_id"), get(json, "guild_id"), &len);
         p = next;
         if (!edit) continue;
-        // Only the last result is returned. Phoenix applies edits directly and a result is at most 96 bytes.
+        // Only the last result is returned. The others are at most 96 bytes.
         void *unused = previous ? calloc(1, 512) : NULL;
         if (unused) update_with(unused, state, event, extra, previous, previous_len);
         previous = edit;
@@ -284,22 +276,87 @@ static void *bulk_hook(void *out, void *state, Event *event, void *extra) {
     return update_with(out, state, event, extra, previous ? previous : json.at, previous ? previous_len : json.len);
 }
 
-// gpui's TextRun. The color is hue, saturation, lightness, alpha.
+// gpui's TextRun, with an HSLA color.
 typedef struct { float color[4]; char font[48]; size_t len; char rest[72]; } Run;
 _Static_assert(sizeof(Run) == 144, "gpui's TextRun is 144 bytes");
 
-// Phoenix functions: the first ones are called through pointers, which are replaced. The menus are
-// also called directly, so their code is changed. The others are only called.
-enum { PARSE = 4, PAINT_IMAGE, REMOVE, HOOKS, MESSAGE_MENU = HOOKS, CHANNEL_MENU, DM_MENU, CONVERSATION_MENU, NEW_ITEM, GROW, GLOBAL, LOOKUP, DISPATCH, LOCK, COMMIT, NOTIFY, FUNCTIONS };
-__attribute__((visibility("hidden"))) void *rustcord_originals[FUNCTIONS];
+static void *parse_hook(void *out, const char *json, size_t len, void *a, void *b, void *c);
+typedef struct { double a, b; } Size;
+static Size text_layout(char *element, size_t a, size_t b, size_t c, size_t d, size_t e, double f, double g);
+static void *paint_image(char *window, const float *bounds, void *a, void *b, void *image, size_t frame, int grayscale);
+static void remove_hook(size_t a, size_t b, size_t c, size_t d, size_t e, size_t f);
+typedef struct { size_t capacity; char *items; size_t len; } Vec; // Rust's.
+static Vec *message_menu(Vec *out, const uint64_t *view, void *target, char *global, void *a, void *b, float width);
+static Vec *channel_menu(Vec *out, uint64_t channel, const char *a, size_t b, void *window, void *context);
+static Vec *dm_menu(Vec *out, uint64_t channel, size_t flag, void *context);
+static Vec *conversation_menu(Vec *out, void *items, size_t count, const uint64_t *view, void *context, void *(**functions)(void *));
+extern char rustcord_shape_text[], rustcord_shape_line[]; // In assembly, below.
 
-// Phoenix parses every message here, including the ones loaded when a channel opens.
-__attribute__((visibility("hidden"))) void *rustcord_parse(void *out, const char *json, size_t len, void *a, void *b, void *c) {
+enum { SHAPE_TEXT, SHAPE_LINE, TEXT_LAYOUT, PARSE, PAINT_IMAGE, REMOVE, MESSAGE_MENU, CHANNEL_MENU, DM_MENU, CONVERSATION_MENU, NEW_ITEM, GROW, GLOBAL, LOOKUP, DISPATCH, LOCK, COMMIT, NOTIFY, FUNCTIONS };
+// The menus and the layout start with 17 bytes that can be moved: six pushes, then the stack pointer.
+__attribute__((visibility("hidden"))) Function rustcord_functions[FUNCTIONS] = {
+    [SHAPE_TEXT] = {"shape a text",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 f7 48 89 bc 24 f0 00 00 00 0f 28 94 24 c0 02 00 00 "
+        "f3 0f 11 84 24 8c 00 00 00", rustcord_shape_text, 0, NULL},
+    [SHAPE_LINE] = {"shape a line",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? f3 0f 11 4c 24 1c 44 89 4c 24 18 48 89 4c 24 20 f3 0f 11 "
+        "44 24 14", rustcord_shape_line, 0, NULL},
+    [TEXT_LAYOUT] = {"lay out a text",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 48 81 ec ?? ?? ?? ?? 4c 89 cb 4c "
+        "89 84 24 68 02 00 00 f3 0f 11 44 24 34 49 89 fd", text_layout, 17, NULL},
+    [PARSE] = {"message from JSON",
+        "41 57 41 56 53 48 81 ec ?? ?? ?? ?? 48 89 fb 48 89 74 24 20 48 89 54 24 28 0f 57 c0 0f 11 44 24 30 48 89 74 "
+        "24 40 48 89 54 24 48 48 c7 44 24 08 00 00 00 00 48 c7 44 24 10 01 00 00 00 48 c7 44 24 18 00 00 00 00 c6 44 "
+        "24 50 80 48 89 4c 24 60 4c 89 44 24 68 4c 89 4c 24 58 48 8d 44 24 58 48 89 04 24 48 8d bc 24 20 03 00 00 48 "
+        "8d 74 24 08 ff 15 ?? ?? ?? ??", parse_hook, 0, NULL},
+    [PAINT_IMAGE] = {"paint an image",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 cd 4c 89 c3 49 89 cf 49 89 d4 49 89 fe 4c 89 84 24 "
+        "68 02 00 00", paint_image, 0, NULL},
+    [REMOVE] = {"remove a message",
+        "53 48 83 ec 20 48 89 fb ff 15 ?? ?? ?? ?? 48 b8 0e 00 00 00 00 00 00 80 48 89 04 24 48 89 e6", remove_hook, 0, NULL},
+    [MESSAGE_MENU] = {"menu of a message",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 48 81 ec ?? ?? ?? ?? 4c 89 c5 49 "
+        "89 cc 48 89 54 24 28 48 89 74 24 30 48 89 7c 24 08", message_menu, 17, NULL},
+    [CHANNEL_MENU] = {"menu of a channel",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 48 81 ec ?? ?? ?? ?? 4d 89 cf 4c "
+        "89 c3 49 89 cd 48 89 d5 49 89 f6", channel_menu, 17, NULL},
+    [DM_MENU] = {"menu of a direct message",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d5 49 89 f6 49 89 fc 48 89 b4 24 10 01 00 00 48 89 4c "
+        "24 30 48 89 cf", dm_menu, 17, NULL},
+    [CONVERSATION_MENU] = {"menu of a conversation",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c7 49 89 cc 48 89 d3 49 89 f5 48 89 7c 24 28 48 c7 "
+        "c5 ff ff ff ff 80 b9 ca 01 00 00 01", conversation_menu, 17, NULL},
+    [NEW_ITEM] = {"new menu item",
+        "48 89 f8 40 b7 ff 40 88 b8 a8 00 00 00 0f 10 06 0f 11 80 90 00 00 00 48 8b 76 10", NULL, 0, NULL},
+    [GROW] = {"grow a menu",
+        "50 48 8b 37 ba 01 00 00 00 b9 08 00 00 00 41 b8 20 02 00 00 ff 15 ?? ?? ?? ?? 48 83 f8 ff", NULL, 0, NULL},
+    [GLOBAL] = {"get the global state",
+        "55 41 56 53 48 83 ec 40 8b 6f 08 44 8b 77 0c 48 8b 1f 89 ef 44 89 f6 48 89 da ff 15 ?? ?? ?? ?? 48 85 c0 75 "
+        "?? 48 8d 05 ?? ?? ?? ?? 48 8d 4c 24 10 48 89 01 48 c7 41 08 2f 00 00 00 48 8d 44 24 08 89 28", NULL, 0, NULL},
+    [LOOKUP] = {"look up an event",
+        "55 41 57 41 56 41 55 41 54 53 48 83 ec 48 49 89 d6 49 89 f7 48 89 fb 8b 05 ?? ?? ?? ?? 85 c0 0f 85 ?? ?? ?? "
+        "??", NULL, 0, NULL},
+    [DISPATCH] = {"dispatch an event",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c7 49 89 cd 48 89 d5 49 89 f4 48 89 fb 48 8b 42 10 "
+        "48 89 44 24 10", NULL, 0, NULL},
+    [LOCK] = {"lock the state",
+        "41 57 41 56 41 54 53 48 83 ec 18 49 89 d7 48 89 fb 4c 8b 26 49 8d 7c 24 10 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+    [COMMIT] = {"commit the state",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 44 89 4c 24 74 4c 89 44 24 60 49 89 d6 48 89 74 24 68 48 "
+        "89 bc 24 a8 00 00 00", NULL, 0, NULL},
+    [NOTIFY] = {"notify of a change",
+        "41 56 53 48 81 ec ?? ?? ?? ?? 48 89 fb 4c 8d 74 24 08 ba b0 00 00 00 4c 89 f7 ff 15 ?? ?? ?? ?? 48 89 df 4c "
+        "89 f6 31 d2 e8 ?? ?? ?? ?? 48 81 c4 b8 00 00 00", NULL, 0, NULL},
+};
+#define ORIGINAL(n) rustcord_functions[n].original
+
+// Also gets the messages loaded when a channel opens.
+static void *parse_hook(void *out, const char *json, size_t len, void *a, void *b, void *c) {
     if (!rewriting) remember((Span){json, len});
-    return ((void *(*)(void *, const char *, size_t, void *, void *, void *))rustcord_originals[PARSE])(out, json, len, a, b, c);
+    return ((void *(*)(void *, const char *, size_t, void *, void *, void *))ORIGINAL(PARSE))(out, json, len, a, b, c);
 }
 
-// Splits runs into lines and colors the marked ones. Returns whether something changes; only writes if out is set.
+// Returns whether a color changes. Only writes if out is set.
 static int color_lines(const char *data, size_t len, const Run *runs, size_t count, Run *out, size_t *written) {
     static const float red[4] = {0, 0.85f, 0.61f, 1}, gray[4] = {0.65f, 0.04f, 0.51f, 1};
     size_t at = 0, start = 0, stop = 0;
@@ -329,11 +386,13 @@ static int color_lines(const char *data, size_t len, const Run *runs, size_t cou
     return changes;
 }
 
-// Called before gpui lays out a text. Returns the runs to use, and their number in rdx.
+// Also called from assembly, which reads the count from rdx.
 typedef struct { const Run *runs; size_t count; } Runs;
+static _Thread_local int laying_out;
 __attribute__((visibility("hidden"))) Runs rustcord_runs(const unsigned char *text, const Run *runs, size_t count) {
     static _Thread_local Run *copy;
     static _Thread_local size_t capacity;
+    if (laying_out) return (Runs){runs, count}; // The copy is in use, and already has the colors.
     // gpui's SharedString: inline, static or reference counted.
     const char *data = text[0] <= 0x17 ? (char *)text + 1 : *(char **)(text + 8) + (text[0] == 0x19 ? 16 : 0);
     size_t len = text[0] <= 0x17 ? text[0] : *(size_t *)(text + 16), written = 0;
@@ -353,17 +412,28 @@ __attribute__((visibility("hidden"))) Runs rustcord_runs(const unsigned char *te
     return (Runs){copy, written};
 }
 
-// Rust values, as Phoenix lays them out. Locks and results only need enough room.
-typedef struct { size_t capacity; char *items; size_t len; } Vec;
+// Messages keep their text and its runs in the element.
+static Size text_layout(char *element, size_t a, size_t b, size_t c, size_t d, size_t e, double f, double g) {
+    Runs *runs = (Runs *)(element + 0xd0), saved = *runs;
+    int outer = laying_out;
+    *runs = rustcord_runs((unsigned char *)element + 0xe0, saved.runs, saved.count);
+    laying_out = 1;
+    Size size = ((Size (*)(char *, size_t, size_t, size_t, size_t, size_t, double, double))ORIGINAL(TEXT_LAYOUT))(element, a, b, c, d, e, f, g);
+    laying_out = outer;
+    *runs = saved;
+    return size;
+}
+
+// Rust values, as Phoenix lays them out.
 typedef struct { uint64_t tag; const char *at; size_t len; } Text; // A static SharedString.
-#define ITEM_SIZE 0x210
+#define ITEM_SIZE 0x220
 
 enum { TOGGLE, CLEAR, CLEAR_CHANNEL };
 typedef struct { size_t strong, weak, action; uint64_t id; } Click; // An Rc<dyn Fn>.
 static void *app; // Phoenix's shared state.
 
-// Sends Phoenix a deletion as if it came from Discord's servers, then says that the channel changed, or the
-// result would only show at the next event. Edits are sent as deletions too: delete_hook applies both.
+// Sends Phoenix a deletion as if it came from Discord, for edits too: delete_hook applies both. Without
+// the notification, the result would only show at the next event.
 static void send_event(int action, uint64_t channel, const char *json, size_t len) {
     static const char name[] = "MESSAGE_DELETE";
     static const struct { const char *file; size_t len; uint32_t line, column; } location = {"rustcord", 8, 1, 1};
@@ -371,15 +441,15 @@ static void send_event(int action, uint64_t channel, const char *json, size_t le
     _Alignas(16) char guard[64], result[4096], effects[64];
     uint64_t notify_changes[3] = {0x8000000000000000};
     Vec none = {0, (char *)8, 0}, *done = &none;
-    ((void (*)(void *, void *, const void *))rustcord_originals[LOCK])(guard, &app, &location);
-    ((void (*)(void *, const char *, size_t))rustcord_originals[LOOKUP])(&event, name, sizeof name - 1);
+    ((void (*)(void *, void *, const void *))ORIGINAL(LOCK))(guard, &app, &location);
+    ((void (*)(void *, const char *, size_t))ORIGINAL(LOOKUP))(&event, name, sizeof name - 1);
     sending = action;
-    ((void (*)(void *, void *, void *, const char *, size_t))rustcord_originals[DISPATCH])(result, *(char **)(guard + 0x18) + 0x10, &event, json, len);
+    ((void (*)(void *, void *, void *, const char *, size_t))ORIGINAL(DISPATCH))(result, *(char **)(guard + 0x18) + 0x10, &event, json, len);
     sending = RECEIVED;
     if (*(int64_t *)result == -2) done = (Vec *)(result + 8);
-    ((void (*)(void *, void *, void *, void *, Vec *, int, size_t, size_t))rustcord_originals[COMMIT])(effects, &app, guard, notify_changes, done, 0, 1, 0);
+    ((void (*)(void *, void *, void *, void *, Vec *, int, size_t, size_t))ORIGINAL(COMMIT))(effects, &app, guard, notify_changes, done, 0, 1, 0);
     uint64_t changed[22] = {9, channel}; // "The messages of this channel changed."
-    ((void (*)(void *, void *))rustcord_originals[NOTIFY])(&app, changed);
+    ((void (*)(void *, void *))ORIGINAL(NOTIFY))(&app, changed);
 }
 
 static int is_logged(const struct Message *message) { return message->deleted || message->history; }
@@ -426,31 +496,30 @@ static int on_click(const size_t *click) {
 
 static void add_item(Vec *menu, const char *label, size_t action, uint64_t id) {
     static const struct { void *drop; size_t size, align; int (*call[3])(const size_t *); } functions = {NULL, 16, 8, {on_click, on_click, on_click}};
-    // shortcut: reused after 256 items, more than the menus on screen can hold.
+    // Reused after 256 items, more than open menus can hold.
     static Click clicks[256];
     static size_t next;
     Click *click = &clicks[next++ % 256];
     Text text = {0x18, label, strlen(label)};
     *click = (Click){1 << 30, 1 << 30, action, id}; // Never freed by Phoenix.
-    if (menu->len == menu->capacity) ((void (*)(Vec *))rustcord_originals[GROW])(menu);
+    if (menu->len == menu->capacity) ((void (*)(Vec *))ORIGINAL(GROW))(menu);
     char *item = menu->items + menu->len++ * ITEM_SIZE;
     memset(item, 0, ITEM_SIZE);
     *(uint64_t *)item = 2; // A simple item.
     *(const void **)(item + 0x10) = click;
     *(const void **)(item + 0x18) = &functions;
-    ((void (*)(void *, Text *, int, int))rustcord_originals[NEW_ITEM])(item + 0x20, &text, 0, 0);
-    item[0x20 + 0x1dd] = 2; // Red, like "Delete Message".
+    ((void (*)(void *, Text *, int, int))ORIGINAL(NEW_ITEM))(item + 0x20, &text, 0, 0);
+    item[0x20 + 0x1ee] = 2; // Red.
 }
 
 static int can_add_items(void) {
-    for (int n = 0; n < FUNCTIONS; n++) if (!rustcord_originals[n]) return 0;
+    for (int n = 0; n < FUNCTIONS; n++) if (!ORIGINAL(n)) return 0;
     return 1;
 }
 
-// Builds the items of a message's menu.
-static Vec *message_menu(Vec *out, const uint64_t *view, void *target, char *global, size_t a, size_t b, void *context, float width) {
-    uint64_t id = view[17];
-    ((void (*)(Vec *, const uint64_t *, void *, char *, size_t, size_t, void *, float))rustcord_originals[MESSAGE_MENU])(out, view, target, global, a, b, context, width);
+static Vec *message_menu(Vec *out, const uint64_t *view, void *target, char *global, void *a, void *b, float width) {
+    uint64_t id = view[19];
+    ((void (*)(Vec *, const uint64_t *, void *, char *, void *, void *, float))ORIGINAL(MESSAGE_MENU))(out, view, target, global, a, b, width);
     struct Message *message = &cache[slot(id)];
     if (!id || message->id != id || !is_logged(message) || !can_add_items()) return out;
     app = *(void **)(global + 0x20);
@@ -459,7 +528,7 @@ static Vec *message_menu(Vec *out, const uint64_t *view, void *target, char *glo
     return out;
 }
 
-// The first of these channels that has logs, or 0. Menus ask for this on every frame: one pass over the cache.
+// Runs on every frame while a menu is open, so it goes over the cache only once.
 static uint64_t find_logs(const uint64_t *channels, int count) {
     for (size_t i = 0; i < sizeof cache / sizeof *cache; i++) {
         if (!is_logged(&cache[i]) || !cache[i].channel) continue;
@@ -474,37 +543,38 @@ static void add_channel_item(Vec *menu, uint64_t channel, char *global) {
     add_item(menu, "Clear all logs in this channel", CLEAR_CHANNEL, channel);
 }
 
-static Vec *channel_menu(Vec *out, uint64_t channel, void *window, void *context) {
-    ((void (*)(Vec *, uint64_t, void *, void *))rustcord_originals[CHANNEL_MENU])(out, channel, window, context);
-    if (find_logs(&channel, 1)) add_channel_item(out, channel, ((char *(*)(void *))rustcord_originals[GLOBAL])(context));
+static Vec *channel_menu(Vec *out, uint64_t channel, const char *a, size_t b, void *window, void *context) {
+    ((void (*)(Vec *, uint64_t, const char *, size_t, void *, void *))ORIGINAL(CHANNEL_MENU))(out, channel, a, b, window, context);
+    if (find_logs(&channel, 1)) add_channel_item(out, channel, ((char *(*)(void *))ORIGINAL(GLOBAL))(context));
     return out;
 }
 
 static Vec *dm_menu(Vec *out, uint64_t channel, size_t flag, void *context) {
-    ((void (*)(Vec *, uint64_t, size_t, void *))rustcord_originals[DM_MENU])(out, channel, flag, context);
-    if (find_logs(&channel, 1)) add_channel_item(out, channel, ((char *(*)(void *))rustcord_originals[GLOBAL])(context));
+    ((void (*)(Vec *, uint64_t, size_t, void *))ORIGINAL(DM_MENU))(out, channel, flag, context);
+    if (find_logs(&channel, 1)) add_channel_item(out, channel, ((char *(*)(void *))ORIGINAL(GLOBAL))(context));
     return out;
 }
 
-// The menu of a conversation, described by 22 words. One is its id. The last two arguments are a
-// trait object that gives the shared state.
-static Vec *conversation_menu(Vec *out, size_t a, size_t b, size_t c, const uint64_t *view, void *context, void *(**functions)(void *)) {
-    uint64_t channel = find_logs(view, 22);
-    ((void (*)(Vec *, size_t, size_t, size_t, const uint64_t *, void *, void *))rustcord_originals[CONVERSATION_MENU])(out, a, b, c, view, context, functions);
+// One of the 57 words of the view is the channel id. Submenus come from the same function.
+static Vec *conversation_menu(Vec *out, void *items, size_t count, const uint64_t *view, void *context, void *(**functions)(void *)) {
+    static _Thread_local int depth;
+    uint64_t channel = depth ? 0 : find_logs(view, 57);
+    depth++;
+    ((void (*)(Vec *, void *, size_t, const uint64_t *, void *, void *))ORIGINAL(CONVERSATION_MENU))(out, items, count, view, context, functions);
+    depth--;
     if (channel) add_channel_item(out, channel, functions[4](context));
     return out;
 }
 
-// Phoenix removes your own message here once Discord has deleted it. The deletion event does the rest.
-__attribute__((visibility("hidden"))) void rustcord_remove(size_t a, size_t b, size_t c, size_t d, size_t e, size_t f) {
-    if (!rustcord_enabled[MESSAGE_LOGGER]) ((void (*)(size_t, size_t, size_t, size_t, size_t, size_t))rustcord_originals[REMOVE])(a, b, c, d, e, f);
+// Phoenix removes your own messages here, but the deletion event already handles them.
+static void remove_hook(size_t a, size_t b, size_t c, size_t d, size_t e, size_t f) {
+    if (!rustcord_enabled[MESSAGE_LOGGER]) ((void (*)(size_t, size_t, size_t, size_t, size_t, size_t))ORIGINAL(REMOVE))(a, b, c, d, e, f);
 }
 
-// Draws an image, in gray if it belongs to a deleted message. The window keeps the ids of the elements being
-// drawn, 40 bytes each with a number at 8, and one is the message's id: up to 32 in place, or else elsewhere.
-// shortcut: images up to 48 pixels wide stay colored, as avatars and emojis cannot be told apart.
-__attribute__((visibility("hidden"))) void *rustcord_paint_image(char *window, const float *bounds, void *a, void *b, void *image, size_t frame, int grayscale) {
-    const char *ids = window + 0x3900;
+// The window keeps the ids of the elements being drawn, 40 bytes each: up to 32 in place, or else
+// elsewhere. Small images stay colored, since they can be avatars or emojis.
+static void *paint_image(char *window, const float *bounds, void *a, void *b, void *image, size_t frame, int grayscale) {
+    const char *ids = window + 0x3c80;
     size_t count = *(const size_t *)(ids + 0x500);
     if (count > 32) count = *(const size_t *)(ids + 8), ids = *(char *const *)ids;
     pthread_mutex_lock(&lock);
@@ -515,144 +585,20 @@ __attribute__((visibility("hidden"))) void *rustcord_paint_image(char *window, c
         grayscale = id && message->id == id && message->deleted && !message->hidden;
     }
     pthread_mutex_unlock(&lock);
-    return ((void *(*)(char *, const float *, void *, void *, void *, size_t, int))rustcord_originals[PAINT_IMAGE])(window, bounds, a, b, image, frame, grayscale);
+    return ((void *(*)(char *, const float *, void *, void *, void *, size_t, int))ORIGINAL(PAINT_IMAGE))(window, bounds, a, b, image, frame, grayscale);
 }
 
-// Keeps every argument, including those on the stack, and only replaces the runs (rcx and r8).
-#define HOOK(n) \
-    "rustcord_hook" #n ":\n" \
+// Keeps every argument and only replaces the runs (rcx and r8). The original is 32 bytes into a Function.
+_Static_assert(sizeof(Function) == 40 && offsetof(Function, original) == 32, "used below");
+#define HOOK(name, n) \
+    ".globl " name "\n.hidden " name "\n" name ":\n" \
     "push %rdi\npush %rsi\npush %rdx\npush %rcx\npush %r8\npush %r9\nsub $72, %rsp\n" \
     "movups %xmm0, (%rsp)\nmovups %xmm1, 16(%rsp)\nmovups %xmm2, 32(%rsp)\nmovups %xmm3, 48(%rsp)\n" \
     "mov %rdx, %rdi\nmov %rcx, %rsi\nmov %r8, %rdx\ncall rustcord_runs\n" \
     "movups (%rsp), %xmm0\nmovups 16(%rsp), %xmm1\nmovups 32(%rsp), %xmm2\nmovups 48(%rsp), %xmm3\nadd $72, %rsp\n" \
     "mov %rdx, %r10\npop %r9\npop %r8\npop %rcx\npop %rdx\npop %rsi\npop %rdi\n" \
-    "mov %rax, %rcx\nmov %r10, %r8\njmp *rustcord_originals+8*" #n "(%rip)\n"
-__asm__(".text\n" HOOK(0) HOOK(1) HOOK(2) HOOK(3));
-__asm__(".section .data.rel.ro,\"aw\"\n.balign 8\n.globl rustcord_hooks\n.hidden rustcord_hooks\nrustcord_hooks:\n"
-        ".quad rustcord_hook0, rustcord_hook1, rustcord_hook2, rustcord_hook3, rustcord_parse, rustcord_paint_image, rustcord_remove\n.text\n");
-__attribute__((visibility("hidden"))) extern void *const rustcord_hooks[HOOKS];
-
-// The start of each function. The first four receive a text in rdx and its runs in rcx and r8.
-#define SIGNATURE(bytes) {bytes, sizeof bytes - 1}
-static const struct { const char *bytes; size_t len; } signatures[FUNCTIONS] = {
-    SIGNATURE( // shape_text
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x88\x02\x00\x00\x49\x89\xf7\x48\x89\xbc\x24"
-        "\xf0\x00\x00\x00\x0f\x28\x94\x24\xc0\x02\x00\x00\xf3\x0f\x11\x84\x24\x8c\x00\x00\x00\x44\x89\x8c"
-        "\x24\xc8\x00\x00\x00\xf3\x0f\x11\x8c\x24\xcc\x00\x00\x00\x4b\x8d\x04\xc0\x48\xc1\xe0\x04\x48\x01"
-        "\xc8"),
-    SIGNATURE( // shape_line
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x28\x0c\x00\x00\xf3\x0f\x11\x4c\x24\x1c\x44"
-        "\x89\x4c\x24\x18\x48\x89\x4c\x24\x20\xf3\x0f\x11\x44\x24\x14\x48\x89\x54\x24\x08\x48\x89\x74\x24"
-        "\x38\x48\x89\x7c\x24\x30\x48\xc7\x84\x24\x20\x0c\x00\x00\x00\x00\x00\x00\x4c\x89\x44\x24\x28\x4d"
-        "\x85\xc0\x0f\x84\xae\x05\x00\x00"),
-    SIGNATURE( // discord_text_model, first call
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x98\x0d\x00\x00\xf3\x0f\x11\x54\x24\x24\xf3"
-        "\x0f\x11\x44\x24\x1c\x48\x89\xfb\x83\xbc\x24\xd0\x0d\x00\x00\x00\x0f\x85\x5a\x01\x00\x00\x80\xbc"
-        "\x24\xe0\x0d\x00\x00\x01\x0f\x85\x4c\x01\x00\x00\x49\x83\x39\x00\x0f\x85\x42\x01\x00\x00\x4d\x89"
-        "\xc7\x49\x89\xcd\x49\x89\xd4\x48"),
-    SIGNATURE( // discord_text_model
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x48\x03\x00\x00\x66\x0f\x7e\x4c\x24\x68\xf3"
-        "\x0f\x11\x44\x24\x5c\x49\x89\xcc\x49\x89\xff\x80\xbc\x24\x90\x03\x00\x00\x01\x0f\x94\xc0\x48\x83"
-        "\xbc\x24\x80\x03\x00\x00\x00\x0f\x95\xc1\x84\xc1\x0f\x84\xae\x00\x00\x00\x44\x89\xcd\x4d\x89\xc6"
-        "\x40\x80\xfd\x02\x0f\x94\x44\x24"),
-    SIGNATURE( // Message, from JSON
-        "\x41\x57\x41\x56\x53\x48\x81\xec\xd0\x05\x00\x00\x48\x89\xfb\x48\x89\x74\x24\x20\x48\x89\x54\x24"
-        "\x28\x0f\x57\xc0\x0f\x11\x44\x24\x30\x48\x89\x74\x24\x40\x48\x89\x54\x24\x48\x48\xc7\x44\x24\x08"
-        "\x00\x00\x00\x00\x48\xc7\x44\x24\x10\x01\x00\x00\x00\x48\xc7\x44\x24\x18\x00\x00\x00\x00\xc6\x44"
-        "\x24\x50\x80\x48\x89\x4c\x24\x60\x4c\x89\x44\x24\x68\x4c\x89\x4c\x24\x58\x48\x8d\x44\x24\x58\x48"
-        "\x89\x04\x24\x48\x8d\xbc\x24\x20\x03\x00"),
-    SIGNATURE( // paint image
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x28\x03\x00\x00\x4c\x89\xc3\x49\x89\xd4\x4c"
-        "\x89\x84\x24\xc8\x01\x00\x00\xf3\x0f\x7e\x06\xf3\x0f\x7e\x1a\x66\x0f\x6f\xe0\x66\x0f\x72\xe4\x1f"
-        "\x66\x0f\x72\xd4\x01\x66\x0f\xef\xe0\x66\x0f\x6f\xcb\x66\x0f\x72"),
-    SIGNATURE( // remove message
-        "\x53\x48\x83\xec\x20\x48\x89\xfb\xff\x15\xe2\x8c\x65\x03\x48\xb8\x0e\x00\x00\x00\x00\x00\x00\x80"),
-    SIGNATURE( // message menu
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x00\x10\x00\x00\x48\xc7\x04\x24\x00\x00\x00"
-        "\x00\x48\x81\xec\xc8\x00\x00\x00\x45\x89\xcf\x49\x89\xcd\x48\x89\x54\x24\x20\x48\x89\xf3\x48\x89"
-        "\x7c\x24\x08\xf3\x0f\x11\x44\x24\x7c\x44\x88\x44\x24\x2f\x48\x8d"),
-    SIGNATURE( // channel menu
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x00\x10\x00\x00\x48\xc7\x04\x24\x00\x00\x00"
-        "\x00\x48\x81\xec\x88\x0a\x00\x00\x49\x89\xcf\x49\x89\xd4\x49\x89\xf6\x48\x89\xfb\x48\x89\xf7\x48"
-        "\x89\xd6\x48\x89\xca\xe8\x65\x3c\x00\x00\x84\xc0\x0f\x84\xd8\x00"),
-    SIGNATURE( // direct message menu
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\xd8\x0b\x00\x00\x49\x89\xcf\x41\x89\xd5\x49"
-        "\x89\xf6\x48\x89\x7c\x24\x10\x48\x89\xb4\x24\xf0\x00\x00\x00\x48\x89\xcf\xff\x15\x7a\x76\x11\x0b"
-        "\x48\x89\xc7\xff\x15\x79\x74\x0f\x0b\x48\x8b\x00\xf0\x48\xff\x00"),
-    SIGNATURE( // conversation menu
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x00\x10\x00\x00\x48\xc7\x04\x24\x00\x00\x00"
-        "\x00\x48\x81\xec\x28\x06\x00\x00\x4c\x89\x4c\x24\x20\x4d\x89\xc5\x48\x89\xd3\x48\x89\xbc\x24\xe8"
-        "\x01\x00\x00\x48\x89\x74\x24\x10\x48\x89\x54\x24\x58\x48\x89\x4c"),
-    SIGNATURE( // new menu item
-        "\x48\x89\xf8\x40\xb7\xff\x40\x88\xb8\xa8\x00\x00\x00\x0f\x10\x06\x0f\x11\x80\x90\x00\x00\x00\x48"
-        "\x8b\x76\x10\x48\x89\xb0\xa0\x00\x00\x00\x40\x88\xb8\xc0\x00\x00\x00\x48\x83\x60\x38\x00\x48\xc7"
-        "\x40\x40\x08\x00\x00\x00\x48\x83\x60\x48\x00\x88\x90\xd0\x01\x00"),
-    SIGNATURE( // grow menu
-        "\x50\x48\x8b\x37\x6a\x01\x5a\x6a\x08\x59\x41\xb8\x10\x02\x00\x00"),
-    SIGNATURE( // global
-        "\x53\x48\x83\xec\x40\x48\x89\xfb\xff\x15\xf4\xa5\xa0\x08\x48\x85\xc0\x75\x55\x48\x8d\x05\x25\x8a"),
-    SIGNATURE( // event lookup
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x83\xec\x48\x49\x89\xd6\x49\x89\xf7\x48\x89\xfb\x8b"),
-    SIGNATURE( // event dispatch
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x18\x01\x00\x00\x4d\x89\xc7\x49\x89\xcd\x48"
-        "\x89\xd5\x49\x89\xf4\x48\x89\xfb\x48\x8b\x42\x10\x48\x89\x44\x24\x10\x44\x0f\xb6\x72\x18\x44\x89"
-        "\xf7\xff\x15\x09\xa0\x34\x01\x88\x44\x24\x0e\x88\x54\x24\x0f\x48"),
-    SIGNATURE( // lock state
-        "\x41\x57\x41\x56\x41\x54\x53\x48\x83\xec\x18\x49\x89\xd7\x48\x89\xfb\x4c\x8b\x26\x49\x8d\x7c\x24"),
-    SIGNATURE( // commit state
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\xc8\x00\x00\x00\x44\x89\x4c\x24\x74\x4c\x89"
-        "\x44\x24\x60\x49\x89\xd6\x48\x89\x74\x24\x68\x48\x89\xbc\x24\xa8\x00\x00\x00\x48\x8b\x01\x48\xbe"
-        "\x00\x00\x00\x00\x00\x00\x00\x80\x48\x31\xc6\x48\x85\xc0\xba\x02"),
-    SIGNATURE( // notify
-        "\x41\x56\x53\x48\x81\xec\xb8\x00\x00\x00\x48\x89\xfb\x4c\x8d\x74\x24\x08\xba\xb0\x00\x00\x00\x4c"
-        "\x89\xf7\xff\x15\x18\xe9\x57\x03"),
-};
-
-// Makes a function jump to another one. All the menus start with 17 bytes that work anywhere:
-// six registers saved, then the stack pointer moved.
-static void redirect(int n, void *hook) {
-    unsigned char *code = rustcord_originals[n];
-    uintptr_t page = sysconf(_SC_PAGESIZE), first = (uintptr_t)code & -page;
-    size_t len = (uintptr_t)code + 17 - first;
-    unsigned char *copy = mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    unsigned char jump[14] = {0xff, 0x25}; // To the address that follows.
-    if (copy == MAP_FAILED) { rustcord_originals[n] = NULL; return; }
-    memcpy(copy, code, 17);
-    memcpy(jump + 6, &(void *){code + 17}, 8);
-    memcpy(copy + 17, jump, sizeof jump);
-    if (mprotect(copy, page, PROT_READ | PROT_EXEC) || mprotect((void *)first, len, PROT_READ | PROT_WRITE | PROT_EXEC)) { rustcord_originals[n] = NULL; return; }
-    rustcord_originals[n] = copy;
-    memcpy(jump + 6, &hook, 8);
-    memcpy(code, jump, sizeof jump);
-    mprotect((void *)first, len, PROT_READ | PROT_EXEC);
-}
-
-// Each function is called through one pointer, so replacing it is enough.
-static int hook_text(struct dl_phdr_info *info, size_t size, void *unused) {
-    (void)size, (void)unused;
-    for (int i = 0; i < info->dlpi_phnum; i++) {
-        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_X)) continue;
-        for (int n = 0; n < FUNCTIONS; n++)
-            rustcord_originals[n] = memmem((void *)(info->dlpi_addr + ph->p_vaddr), ph->p_filesz, signatures[n].bytes, signatures[n].len);
-    }
-    for (int i = 0; i < info->dlpi_phnum; i++) {
-        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
-        void **p = (void **)((info->dlpi_addr + ph->p_vaddr + 7) & ~7ul);
-        void **end = (void **)(info->dlpi_addr + ph->p_vaddr + ph->p_filesz);
-        for (; p + 1 <= end; p++) {
-            for (int n = 0; n < HOOKS; n++) {
-                if (!rustcord_originals[n] || *p != rustcord_originals[n]) continue;
-                uintptr_t page = sysconf(_SC_PAGESIZE), first = (uintptr_t)p & -page;
-                if (mprotect((void *)first, page, PROT_READ | PROT_WRITE)) return 1;
-                *p = rustcord_hooks[n];
-                break;
-            }
-        }
-    }
-    return 1;
-}
+    "mov %rax, %rcx\nmov %r10, %r8\njmp *rustcord_functions+32+40*" #n "(%rip)\n"
+__asm__(".text\n" HOOK("rustcord_shape_text", 0) HOOK("rustcord_shape_line", 1));
 
 static int is_name(struct dl_phdr_info *info, const char *p, const char *name) {
     for (int i = 0; i < info->dlpi_phnum; i++) {
@@ -676,7 +622,7 @@ static int hook(struct dl_phdr_info *info, size_t size, void *done) {
         uintptr_t *end = (uintptr_t *)(info->dlpi_addr + ph->p_vaddr + ph->p_filesz);
         for (; p + 12 <= end; p++) {
             Entry *entry = (Entry *)p; // CREATE, DELETE, DELETE_BULK, UPDATE
-            if (entry[0].len != 14 || entry[1].len != 13 || entry[2].len != 18 || entry[3].len != 14) continue;
+            if (entry[0].len != 14 || entry[1].len != 14 || entry[2].len != 19 || entry[3].len != 14) continue;
             if (!is_name(info, entry[0].name, "MESSAGE_CREATE") || !is_name(info, entry[1].name, "MESSAGE_DELETE") ||
                 !is_name(info, entry[3].name, "MESSAGE_UPDATE")) continue;
             uintptr_t page = sysconf(_SC_PAGESIZE), first = (uintptr_t)p & -page;
@@ -687,8 +633,6 @@ static int hook(struct dl_phdr_info *info, size_t size, void *done) {
             entry[1].handler = delete_hook;
             entry[2].handler = bulk_hook;
             entry[3].handler = update_hook;
-            entry[1].len = 14; // Undoes the static patch, which stays as a fallback.
-            entry[2].len = 19;
             *(int *)done = 1;
             break;
         }
@@ -696,14 +640,11 @@ static int hook(struct dl_phdr_info *info, size_t size, void *done) {
     return 1; // The first object is the main program.
 }
 
-__attribute__((constructor)) static void start(void) {
-    int done = 0, found = 0;
-    unsetenv("LD_PRELOAD"); // Programs Phoenix opens must not inherit it.
+void rustcord_start_message_logger(void) {
+    int done = 0;
     dl_iterate_phdr(hook, &done);
-    if (done) dl_iterate_phdr(hook_text, NULL);
-    void *menus[] = {message_menu, channel_menu, dm_menu, conversation_menu};
-    for (int n = 0; n < 4; n++) if (rustcord_originals[MESSAGE_MENU + n]) redirect(MESSAGE_MENU + n, menus[n]);
-    for (int n = 0; n < FUNCTIONS; n++) found += !!rustcord_originals[n];
-    if (done) fprintf(stderr, "RustCord: message-logger ready, %d/%d functions\n", found, FUNCTIONS);
-    else fputs("RustCord: message-logger did not find the event table\n", stderr);
+    if (!done) { rustcord_missing("MessageLogger", "table of events"); return; }
+    // Works without the menus or the colors too.
+    rustcord_find("MessageLogger", rustcord_functions, FUNCTIONS);
+    rustcord_replace(rustcord_functions, FUNCTIONS);
 }

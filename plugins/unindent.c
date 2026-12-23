@@ -1,5 +1,5 @@
-// Removes the indentation that all the lines of a code block share, in the messages you send. clear-urls.c calls it: only one
-// plugin can hook a function.
+// Removes the indentation that all the lines of a code block share. Called by clear-urls.c, since
+// only one plugin can hook a function.
 #define _GNU_SOURCE
 #include <string.h>
 #include "rustcord.h"
@@ -15,7 +15,6 @@ static const char *next_line(const char *p, const char *end) {
     return line ? line + 1 : end;
 }
 
-// Shortens the text in place.
 __attribute__((visibility("hidden"))) size_t rustcord_unindent(char *text, size_t len) {
     char *end = text + len, *out = text, *p = text, *open, *close;
     while ((open = memmem(p, end - p, "```", 3)) && (close = memmem(open + 3, end - open - 3, "```", 3))) {

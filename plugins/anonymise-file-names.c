@@ -1,7 +1,6 @@
-// Replaces the names of the files you send with random letters of the same length. The extension stays.
-// shortcut: Discord itself still receives the real name when the file is uploaded; change that request too if it matters.
+// Replaces the names of the files you send with random letters. Discord still gets the real name
+// during the upload.
 #define _GNU_SOURCE
-#include <stdio.h>
 #include <string.h>
 #include <sys/random.h>
 #include "rustcord.h"
@@ -9,8 +8,10 @@
 typedef struct { size_t capacity; char *at; size_t len; } String;
 
 static void *write_file(char *file, void *out);
-static Function function = FUNCTION( // a file of a new message, to JSON
-        "\x41\x57\x41\x56\x41\x54\x53\x48\x83\xec\x28\x49\x89\xf6\x48\x89\xfb\x48\x8d\x35\x02\x7c\x7a\xeb", write_file, NULL);
+static Function function = {"file of a new message to JSON",
+    "41 56 53 48 83 ec 28 49 89 f6 48 89 fb 48 8b 3e 48 8d 35 ?? ?? ?? ?? ba 01 00 00 00 ff 15 ?? ?? ?? ?? 48 89 "
+    "e7 66 c7 07 00 01 4c 89 77 08 48 8d 4b 10 48 8d 35 ?? ?? ?? ?? ba 02 00 00 00 ff 15 ?? ?? ?? ?? 48 85 c0 75 "
+    "?? 48 8d 4b 28 48 8d 35 ?? ?? ?? ?? 48 89 e7", write_file, 0, NULL};
 
 static void anonymise(char *name, size_t len) {
     const char *dot = memrchr(name, '.', len);
@@ -28,6 +29,4 @@ static void *write_file(char *file, void *out) {
     return ((void *(*)(char *, void *))function.original)(file, out);
 }
 
-__attribute__((constructor)) static void start_anonymise_file_names(void) {
-    fputs(rustcord_hook(&function, 1) ? "RustCord: anonymise-file-names ready\n" : "RustCord: anonymise-file-names did not find its function\n", stderr);
-}
+void rustcord_start_anonymise_file_names(void) { rustcord_hook("AnonymiseFileNames", &function, 1); }

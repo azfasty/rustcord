@@ -1,7 +1,5 @@
-// Removes trackers from the links you send.
-// shortcut: not from the messages you edit, hook Phoenix's edit request too if that is missed.
+// Removes trackers from the links you send, but not from the messages you edit.
 #define _GNU_SOURCE
-#include <stdio.h>
 #include <string.h>
 #include "rustcord.h"
 
@@ -9,10 +7,11 @@ typedef struct { size_t capacity; char *at; size_t len; } String;
 
 __attribute__((visibility("hidden"))) size_t rustcord_unindent(char *text, size_t len);
 static void *write_message(char *message, void *out);
-static Function function = FUNCTION( // a new message, to JSON
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x88\x00\x00\x00\x48\x89\xfb\x48\x8b\x57\x10", write_message, NULL);
+static Function function = {"new message to JSON",
+    "55 41 57 41 56 41 55 41 54 53 48 83 ec 68 49 89 f6 48 89 fb 48 8b 07 48 89 44 24 38 48 8b 47 10 48 89 44 24 "
+    "60", write_message, 0, NULL};
 
-// A name that ends with * stands for all the names that start like it. Some names only are trackers on some sites.
+// A * matches any ending.
 static const struct { const char *site, *name; } trackers[] = {
     {"", "utm_*"}, {"", "fbclid"}, {"", "gclid"}, {"", "dclid"}, {"", "gbraid"}, {"", "wbraid"}, {"", "msclkid"}, {"", "yclid"},
     {"", "ttclid"}, {"", "twclid"}, {"", "igsh"}, {"", "igshid"}, {"", "mc_cid"}, {"", "mc_eid"}, {"", "mkt_tok"}, {"", "_hsenc"},
@@ -23,7 +22,6 @@ static const struct { const char *site, *name; } trackers[] = {
     {"amazon.*", "pd_rd_*"}, {"amazon.*", "pf_rd_*"}, {"amazon.*", "ref_"}, {"reddit.com", "share_id"}, {"reddit.com", "rdt"},
 };
 
-// Is the host this site, or a part of it? "amazon.*" is amazon with any ending.
 static int is_site(const char *host, size_t len, const char *site) {
     size_t size = strlen(site);
     if (!size) return 1;
@@ -49,7 +47,6 @@ static size_t length_until(const char *p, const char *end, const char *stops) {
     return p - start;
 }
 
-// Shortens the text in place.
 static size_t clear(char *text, size_t len) {
     const char *end = text + len, *p = text;
     char *out = text;
@@ -92,6 +89,4 @@ static void *write_message(char *message, void *out) {
     return ((void *(*)(char *, void *))function.original)(message, out);
 }
 
-__attribute__((constructor)) static void start_clear_urls(void) {
-    fputs(rustcord_hook(&function, 1) ? "RustCord: clear-urls ready\n" : "RustCord: clear-urls did not find its function\n", stderr);
-}
+void rustcord_start_clear_urls(void) { rustcord_hook("ClearURLs and Unindent", &function, 1); }

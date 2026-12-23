@@ -1,0 +1,149 @@
+// Starts the plugins in Discord, and finds and hooks its functions for them.
+#define _GNU_SOURCE
+#include <link.h>
+#include <spawn.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "rustcord.h"
+
+typedef struct { unsigned char bytes[256], known[256]; int len, matches; } Code;
+typedef struct { Function *functions; Code *codes; int count; } Request;
+
+static char broken[256]; // The plugins that miss a function.
+
+static Code parse(const char *text) {
+    Code code = {0};
+    for (; text[0] && text[1] && code.len < 256; text += text[2] ? 3 : 2, code.len++) {
+        code.known[code.len] = text[0] == '?' ? 0 : 0xff;
+        code.bytes[code.len] = text[0] == '?' ? 0 : strtoul((char[]){text[0], text[1], 0}, NULL, 16);
+    }
+    return code;
+}
+
+static int is_code(const unsigned char *at, const Code *code) {
+    for (int i = 0; i < code->len; i++) if ((at[i] & code->known[i]) != code->bytes[i]) return 0;
+    return 1;
+}
+
+// Only looks where functions start, which the program lists for its error handling.
+__attribute__((no_sanitize("address")))
+static int find(struct dl_phdr_info *info, size_t size, void *data) {
+    (void)size;
+    Request *request = data;
+    const unsigned char *list = NULL, *start = NULL, *end = NULL;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        const unsigned char *at = (const unsigned char *)(info->dlpi_addr + ph->p_vaddr);
+        if (ph->p_type == PT_GNU_EH_FRAME) list = at;
+        if (ph->p_type == PT_LOAD && ph->p_flags & PF_X) start = at, end = at + ph->p_filesz;
+    }
+    if (!list || !start || list[2] != 0x03 || list[3] != 0x3b) return 1; // Not the usual format.
+    uint32_t count = *(const uint32_t *)(list + 8);
+    const int32_t (*entries)[2] = (const void *)(list + 12);
+    for (uint32_t i = 0; i < count; i++) {
+        const unsigned char *at = list + entries[i][0];
+        if (at < start || at >= end) continue;
+        for (int n = 0; n < request->count; n++) {
+            Code *code = &request->codes[n];
+            if (end - at < code->len || !is_code(at, code)) continue;
+            code->matches++;
+            request->functions[n].original = (void *)at;
+        }
+    }
+    return 1; // The first object is the main program.
+}
+
+void rustcord_missing(const char *plugin, const char *name) {
+    fprintf(stderr, "RustCord: %s: \"%s\" not found\n", plugin, name);
+    if (!strstr(broken, plugin)) snprintf(broken + strlen(broken), sizeof broken - strlen(broken), "%s%s", *broken ? ", " : "", plugin);
+}
+
+int rustcord_find(const char *plugin, Function *functions, int count) {
+    Code codes[count];
+    int missing = 0;
+    for (int n = 0; n < count; n++) codes[n] = parse(functions[n].code), functions[n].original = NULL;
+    dl_iterate_phdr(find, &(Request){functions, codes, count});
+    for (int n = 0; n < count; n++) {
+        if (codes[n].matches == 1) continue;
+        functions[n].original = NULL; // Calling the wrong one would crash.
+        rustcord_missing(plugin, functions[n].name);
+        missing++;
+    }
+    return missing;
+}
+
+static void *jump(unsigned char *at, void *target) {
+    memcpy(at, (unsigned char[]){0xff, 0x25, 0, 0, 0, 0}, 6); // To the address that follows.
+    return memcpy(at + 6, &target, 8);
+}
+
+// The first bytes go to a new page that then continues in the function, which starts with a jump.
+static void redirect(Function *function) {
+    unsigned char *code = function->original;
+    uintptr_t page = sysconf(_SC_PAGESIZE), first = (uintptr_t)code & -page;
+    size_t len = (uintptr_t)code + function->moved - first;
+    unsigned char *copy = mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (copy == MAP_FAILED) return;
+    memcpy(copy, code, function->moved);
+    jump(copy + function->moved, code + function->moved);
+    if (mprotect(copy, page, PROT_READ | PROT_EXEC) || mprotect((void *)first, len, PROT_READ | PROT_WRITE | PROT_EXEC)) return;
+    function->original = copy;
+    jump(code, function->hook);
+    mprotect((void *)first, len, PROT_READ | PROT_EXEC);
+}
+
+__attribute__((no_sanitize("address")))
+static int replace(struct dl_phdr_info *info, size_t size, void *data) {
+    (void)size;
+    Request *request = data;
+    uintptr_t page = sysconf(_SC_PAGESIZE);
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
+        void **p = (void **)((info->dlpi_addr + ph->p_vaddr + 7) & ~7ul);
+        void **end = (void **)(info->dlpi_addr + ph->p_vaddr + ph->p_filesz);
+        for (; p + 1 <= end; p++)
+            for (Function *f = request->functions; f < request->functions + request->count; f++)
+                if (*p == f->original && f->hook && f->original && !f->moved && !mprotect((void *)((uintptr_t)p & -page), page, PROT_READ | PROT_WRITE)) *p = f->hook;
+    }
+    return 1;
+}
+
+void rustcord_replace(Function *functions, int count) {
+    dl_iterate_phdr(replace, &(Request){functions, NULL, count});
+    for (Function *f = functions; f < functions + count; f++) if (f->hook && f->original && f->moved) redirect(f);
+}
+
+void rustcord_hook(const char *plugin, Function *functions, int count) {
+    if (!rustcord_find(plugin, functions, count)) rustcord_replace(functions, count);
+}
+
+static void notify(const char *text) {
+    char *const command[] = {"sh", "-c", "notify-send -a RustCord RustCord \"$0\" &", (char *)text, NULL};
+    pid_t pid;
+    if (!posix_spawnp(&pid, "sh", NULL, NULL, command, environ)) waitpid(pid, NULL, 0);
+}
+
+__attribute__((constructor)) static void start(void) {
+    // Discord's launcher loads this too. It has to give LD_PRELOAD to Discord, so leave it alone.
+    char path[4096], text[400];
+    ssize_t len = readlink("/proc/self/exe", path, sizeof path - 1);
+    path[len < 0 ? 0 : len] = 0;
+    const char *name = strrchr(path, '/');
+    if (!name || strcmp(name, "/discord-phoenix")) return;
+    unsetenv("LD_PRELOAD"); // Programs that Discord opens must not inherit it.
+    rustcord_start_settings();
+    rustcord_start_message_logger();
+    rustcord_start_silent_typing();
+    rustcord_start_no_reply_mention();
+    rustcord_start_clear_urls();
+    rustcord_start_anonymise_file_names();
+    if (!*broken) { fputs("RustCord: ready\n", stderr); return; }
+    snprintf(text, sizeof text, "Discord changed. These do not fully work until RustCord is updated: %s.", broken);
+    notify(text);
+}

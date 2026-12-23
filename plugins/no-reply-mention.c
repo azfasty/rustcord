@@ -1,6 +1,5 @@
 // Replies do not ping the person, unless you turn the ping on for that reply.
 #include <stdint.h>
-#include <stdio.h>
 #include "rustcord.h"
 
 // A reply being written, as Phoenix lays it out. The kind is -1 if there is none.
@@ -9,14 +8,15 @@ _Static_assert(sizeof(Reply) == 0x38, "Phoenix's size");
 
 static void set_reply(void *client, uint64_t channel, Reply *reply);
 static Function functions[] = {
-    FUNCTION( // set the reply of a channel
-        "\x55\x41\x57\x41\x56\x41\x55\x41\x54\x53\x48\x81\xec\x88\x00\x00\x00\x49\x89\xd4\x48\x89\xf3\x49"
-        "\x89\xfe\x48\x8d\x7c\x24\x30\x4c", set_reply, NULL),
-    FUNCTION( // get it
-        "\x41\x56\x53\x48\x81\xec\x88\x00\x00\x00\x49\x89\xf6\x48\x89\xfb\x48\x89\x54\x24\x50\x48\x8d\x44", NULL, NULL),
+    {"set the reply of a channel",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 d4 48 89 f3 49 89 fe 48 8d 7c 24 30 4c 89 f6 48 89 "
+        "da", set_reply, 0, NULL},
+    {"get the reply of a channel",
+        "41 56 53 48 81 ec ?? ?? ?? ?? 49 89 f6 48 89 fb 48 89 54 24 50 48 8d 44 24 50 48 89 04 24 48 8b 05 ?? ?? ?? "
+        "??", NULL, 0, NULL},
 };
 
-// Phoenix also comes here when you click on the ping button: the message is then the same as before.
+// The ping button also comes here, with the same message as before.
 static void set_reply(void *client, uint64_t channel, Reply *reply) {
     Reply current;
     if (rustcord_enabled[NO_REPLY_MENTION] && reply->kind != -1) {
@@ -26,6 +26,4 @@ static void set_reply(void *client, uint64_t channel, Reply *reply) {
     ((void (*)(void *, uint64_t, Reply *))functions[0].original)(client, channel, reply);
 }
 
-__attribute__((constructor)) static void start_no_reply_mention(void) {
-    fputs(rustcord_hook(functions, 2) ? "RustCord: no-reply-mention ready\n" : "RustCord: no-reply-mention did not find its functions\n", stderr);
-}
+void rustcord_start_no_reply_mention(void) { rustcord_hook("NoReplyMention", functions, 2); }

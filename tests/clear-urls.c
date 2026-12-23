@@ -1,10 +1,11 @@
-#include "plugins/clear-urls.c"
-#include "plugins/unindent.c"
+#include "../plugins/clear-urls.c"
+#include "../plugins/unindent.c"
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 int rustcord_enabled[PLUGINS];
-int rustcord_hook(Function *list, int count) { (void)list, (void)count; return 1; }
+void rustcord_hook(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; }
 static void *fake_write(char *message, void *out) { return message == out ? message : NULL; }
 
 static void expect(const char *text, const char *expected) {

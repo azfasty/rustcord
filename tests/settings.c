@@ -1,6 +1,8 @@
-#include "plugins/settings.c"
+#include "../plugins/settings.c"
 #include <assert.h>
+#include <unistd.h>
 
+void rustcord_hook(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; }
 static int redrawn;
 static void fake_redraw(void *app, uint32_t index, uint32_t version) { assert(!app && index == 4 && version == 5); redrawn++; }
 static void *fake_title(void *out, int page) { (void)page; return out; }

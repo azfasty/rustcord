@@ -1,8 +1,9 @@
-#include "plugins/no-reply-mention.c"
+#include "../plugins/no-reply-mention.c"
 #include <assert.h>
+#include <stdio.h>
 
 int rustcord_enabled[PLUGINS] = {[NO_REPLY_MENTION] = 1};
-int rustcord_hook(Function *list, int count) { (void)list, (void)count; return 1; }
+void rustcord_hook(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; }
 static Reply saved = {.kind = -1};
 static void fake_set(void *client, uint64_t channel, Reply *reply) { (void)client; assert(channel == 5); saved = *reply; }
 static void fake_get(Reply *out, void *client, uint64_t channel) { (void)client; assert(channel == 5); *out = saved; }

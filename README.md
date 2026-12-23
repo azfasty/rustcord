@@ -1,33 +1,62 @@
 # RustCord
 
-Adds plugins to Discord Phoenix, Discord's native Rust client. Linux x64 only, experimental.
+Plugins for the new Discord on Linux, the native client written in Rust. RustCord loads into the official client when it starts: there is no separate client, and Discord's files do not change.
+
+> [!IMPORTANT]
+> Made for Discord **2.0.101989**, Linux x64. Discord updates can break plugins. You then get a notification that lists the ones that do not work.
+
+## Install
+
+You need gcc and Discord installed from its package, not from Flatpak or Snap.
 
 ```sh
-git clone --recurse-submodules https://github.com/azfasty/rustcord
+git clone https://github.com/azfasty/rustcord
 cd rustcord
-node rustcord.mjs
-./build/DiscordDevelopment
+./install.sh
 ```
 
-Needs Node.js 24 or newer and gcc. Run `node rustcord.mjs` again to update.
+Quit Discord, then start it from the app menu. To update RustCord, run `git pull` and `./install.sh` again. To remove it, run `./install.sh --remove`.
+
+When Discord restarts itself after an update, RustCord is not loaded. Quit it and start it from the app menu again.
 
 ## Plugins
 
-| Plugin | What it does |
-| ------ | ------------ |
-| `message-logger` | Keeps deleted messages on screen, in red with their images in gray, and shows the old versions of edited messages above the new one, in gray. Right-click a message to hide, show or clear its log, or a channel to clear all its logs. Deleted messages it never saw get a red "Message deleted" embed instead. Your own and bots' messages have no edit history. Everything is lost on restart. |
-| `silent-typing` | Nobody sees that you are typing. |
-| `no-reply-mention` | Replies do not ping the person, unless you turn the ping on for that reply. Off by default. |
-| `clear-urls` | Removes trackers from the links you send, but not from the messages you edit. Off by default. |
-| `anonymise-file-names` | Replaces the names of the files you send with random letters. Discord itself still sees the real name. Off by default. |
-| `unindent` | Removes the extra indentation of the code blocks you send. Off by default. |
+Turn them on or off in Discord's settings, on the Plugins page.
 
-Turn them on and off in Phoenix's settings, on the "Plugins" page.
+| Plugin | Default | What it does |
+| ------ | ------- | ------------ |
+| MessageLogger | on | Keeps deleted messages and the old versions of edited ones |
+| SilentTyping | on | Nobody sees that you are typing |
+| NoReplyMention | off | Replies do not ping, unless you turn the ping on for that reply |
+| ClearURLs | off | Removes trackers from the links you send |
+| AnonymiseFileNames | off | Gives random names to the files you send |
+| Unindent | off | Removes the extra indentation of the code blocks you send |
 
-A patch plugin is a `.mjs` file in `plugins/` whose default export receives the Phoenix executable as a `Buffer`, edits it in place, returns how many patches it made, and throws if it finds nothing to patch. `.c` files in `plugins/` are compiled and preloaded into Phoenix. A plugin with a switch is listed in `plugins/rustcord.h` and `plugins/settings.c`.
+### MessageLogger
+
+- Deleted messages stay in red, with their images in gray.
+- Old versions of an edited message are shown above it, in gray.
+- Right-click a message to hide or clear its log, or a channel to clear all its logs.
+
+Logs are lost when Discord closes. Edits of your own messages and of bots are not logged.
+
+### Good to know
+
+- ClearURLs does not change the messages you edit.
+- AnonymiseFileNames hides the name from other people, not from Discord.
+
+## How it works
+
+`install.sh` compiles `plugins/` into one library, and copies Discord's app menu entry to your home folder so that it preloads the library. In Discord, `plugins/rustcord.c` finds the functions that the plugins need by how their code starts, then sends their calls to the plugins. An update can change that code, which is why it can break them.
+
+To add a plugin, put its `.c` file in `plugins/` and list it in `rustcord.h`, `rustcord.c` and `settings.c`.
+
+Run the tests with `./tests/run.sh`. They do not need Discord.
 
 ## Warning
 
-RustCord is not affiliated with Discord. It modifies their client, which may get your account banned. No Discord files are in this repository: they are downloaded from Discord's servers.
+RustCord is not affiliated with Discord. It modifies their client while it runs, which may get your account banned. This repository contains no Discord files.
 
-The download and access gate patch come from [DiscordPhoenixPatcher](https://github.com/Vendicated/DiscordPhoenixPatcher) by Vendicated, included as a submodule.
+## Credits
+
+The first versions were built with [DiscordPhoenixPatcher](https://github.com/Vendicated/DiscordPhoenixPatcher) by Vendicated.

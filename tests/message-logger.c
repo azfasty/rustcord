@@ -1,8 +1,11 @@
-#include "plugins/message-logger.c"
+#include "../plugins/message-logger.c"
 #include <assert.h>
 #include <sys/stat.h>
 
 int rustcord_enabled[PLUGINS] = {[MESSAGE_LOGGER] = 1};
+int rustcord_find(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; return 0; }
+void rustcord_replace(Function *list, int count) { (void)list, (void)count; }
+void rustcord_missing(const char *plugin, const char *name) { (void)plugin, (void)name; abort(); }
 
 #define R RED_MARK
 #define G GRAY_MARK
@@ -21,14 +24,14 @@ static void *fake_parse(void *out, const char *json, size_t len, void *a, void *
     return out;
 }
 static Entry table[] = {
-    {"MESSAGE_CREATE", 14, fake}, {"MESSAGE_DELETE", 13, NULL}, {"MESSAGE_DELETE_BULK", 18, NULL}, {"MESSAGE_UPDATE", 14, fake},
+    {"MESSAGE_CREATE", 14, fake}, {"MESSAGE_DELETE", 14, NULL}, {"MESSAGE_DELETE_BULK", 19, NULL}, {"MESSAGE_UPDATE", 14, fake},
 };
 static void send(int i, const char *json) {
     Event event = {table[i].name, strlen(table[i].name), json, strlen(json)};
     ((Entry *volatile)table)[i].handler(NULL, NULL, &event, NULL);
     assert(event.name == table[i].name && event.json == json);
 }
-static void parse(const char *json) { rustcord_parse(NULL, json, strlen(json), NULL, NULL, NULL); }
+static void parse(const char *json) { parse_hook(NULL, json, strlen(json), NULL, NULL, NULL); }
 static void expect(const char *text) {
     if (strstr(last, text)) return;
     fprintf(stderr, "expected %s\n     got %s\n", text, last);
@@ -52,29 +55,62 @@ static void *fake_paint(void *window, void *bounds, void *a, void *b, void *imag
 }
 // Draws an image inside message 83886080, the window keeping its ids in place or elsewhere.
 static int is_gray(int elsewhere, float width) {
-    static uint64_t window[0x3e08 / 8], ids[10] = {0, 1, 0, 0, 0, 5, 83886080};
-    uint64_t *stack = window + 0x3900 / 8;
+    static uint64_t window[0x4188 / 8], ids[10] = {0, 1, 0, 0, 0, 5, 83886080};
+    uint64_t *stack = window + 0x3c80 / 8;
     memcpy(stack, ids, sizeof ids);
     stack[0x500 / 8] = 2;
     if (elsewhere) stack[0] = (uint64_t)ids, stack[1] = 2, stack[0x500 / 8] = 33;
-    rustcord_originals[PAINT_IMAGE] = fake_paint;
-    rustcord_paint_image((char *)window, (float[]){0, 0, width, 10}, NULL, NULL, NULL, 0, 0);
+    ORIGINAL(PAINT_IMAGE) = fake_paint;
+    paint_image((char *)window, (float[]){0, 0, width, 10}, NULL, NULL, NULL, 0, 0);
     return painted;
+}
+// An element with a red text, laid out with other elements inside.
+static int layouts;
+static Size fake_layout(char *element, size_t a, size_t b, size_t c, size_t d, size_t e, double f, double g) {
+    Runs *runs = (Runs *)(element + 0xd0);
+    assert(a == 1 && b == 2 && c == 3 && d == 4 && e == 5 && runs->runs[0].color[2] == 0.61f);
+    if (!layouts++) text_layout(element, a, b, c, d, e, f, g);
+    return (Size){f, g};
+}
+static void fake_grow(Vec *menu) {
+    menu->capacity += 2;
+    assert((menu->items = realloc(menu->items, menu->capacity * ITEM_SIZE)));
+}
+static void fake_new_item(void *item, Text *text, int a, int b) { (void)a, (void)b; memcpy(item, text, sizeof *text); }
+static const char *label(const Vec *menu, size_t n) { return ((Text *)(menu->items + n * ITEM_SIZE + 0x20))->at; }
+static void fake_message_menu(Vec *out, const uint64_t *view, void *target, char *global, void *a, void *b, float width) {
+    (void)view, (void)target, (void)global, (void)a, (void)b;
+    assert(width == 2.5f);
+    *out = (Vec){0};
+}
+static char *fake_global(void *context) { return context; }
+// A menu with a submenu, which has the same view.
+static void fake_conversation_menu(Vec *out, void *items, size_t count, const uint64_t *view, void *context, void *(**list)(void *)) {
+    *out = (Vec){0};
+    fake_grow(out);
+    out->len = 1;
+    if (!count) return;
+    Vec submenu;
+    conversation_menu(&submenu, items, count - 1, view, context, list);
+    assert(submenu.len == 1);
+    free(submenu.items);
 }
 static void fake_notify(void *handle, const uint64_t *event) { (void)handle; assert(event[0] == 9 && event[1] == 5); }
 
 int main(void) {
     char dir[] = "/tmp/rustcord-test-XXXXXX", path[256];
     assert(mkdtemp(dir));
-    setenv("XDG_DATA_HOME", dir, 1);
-    snprintf(path, sizeof path, "%s/discord-phoenix", dir);
+    setenv("XDG_CONFIG_HOME", dir, 1);
+    snprintf(path, sizeof path, "%s/discord", dir);
+    assert(!mkdir(path, 0700));
+    strcat(path, "/phoenix");
     assert(!mkdir(path, 0700));
     strcat(path, "/accounts.json");
     FILE *file = fopen(path, "w");
     fputs("[{\"id\":\"7\"}]", file);
     fclose(file);
-    assert(((Entry *volatile)table)[1].len == 14 && ((Entry *volatile)table)[2].len == 19);
-    rustcord_originals[PARSE] = fake_parse;
+    rustcord_start_message_logger();
+    ORIGINAL(PARSE) = fake_parse;
 
     // Deletion, with special characters.
     parse("{\"author\":{\"id\":\"9\",\"content\":\"no\"},\"content\":\"hey you \\\"b\\\" <@1> x\\n\\n```js\\nx\",\"id\":\"4194304\"}");
@@ -122,7 +158,7 @@ int main(void) {
         char *exact = malloc(strlen(broken[i])); // Not terminated: reading past the end is an error.
         memcpy(exact, broken[i], strlen(broken[i]));
         Event event = {"x", 1, exact, strlen(broken[i])};
-        rustcord_parse(NULL, exact, strlen(broken[i]), NULL, NULL, NULL);
+        parse_hook(NULL, exact, strlen(broken[i]), NULL, NULL, NULL);
         delete_hook(NULL, NULL, &event, NULL);
         bulk_hook(NULL, NULL, &event, NULL);
         update_hook(NULL, NULL, &event, NULL);
@@ -141,24 +177,48 @@ int main(void) {
     assert(got.runs[3].len == len - 11 && got.runs[3].color[2] == 0.61f && got.runs[3].rest[0] == 'z');
     Runs again = rustcord_runs((unsigned char *)&text, got.runs, got.count);
     assert(again.runs == got.runs && again.count == got.count);
+    char element[0xf8];
+    ORIGINAL(TEXT_LAYOUT) = fake_layout;
+    memcpy(element + 0xd0, &(Runs){&runs[1], 1}, sizeof(Runs));
+    memcpy(element + 0xe0, &(Text){0x18, "c" R, 1 + strlen(R)}, sizeof(Text));
+    Size size = text_layout(element, 1, 2, 3, 4, 5, 6, 7);
+    assert(layouts == 2 && size.a == 6 && size.b == 7 && ((Runs *)(element + 0xd0))->runs == &runs[1] && runs[1].color[2] == 1);
     text.len = 1;
     assert(rustcord_runs((unsigned char *)&text, runs, 2).runs == runs);
 
     unlink(path);
-    *strrchr(path, '/') = 0;
-    rmdir(path);
-    rmdir(dir);
+    for (int i = 0; i < 3; i++) *strrchr(path, '/') = 0, rmdir(path);
+
     // Buttons and images: hide, show, clear.
-    rustcord_originals[LOCK] = fake_lock;
-    rustcord_originals[LOOKUP] = fake_lookup;
-    rustcord_originals[DISPATCH] = fake_dispatch;
-    rustcord_originals[COMMIT] = fake_commit;
-    rustcord_originals[NOTIFY] = fake_notify;
+    ORIGINAL(LOCK) = fake_lock;
+    ORIGINAL(LOOKUP) = fake_lookup;
+    ORIGINAL(DISPATCH) = fake_dispatch;
+    ORIGINAL(COMMIT) = fake_commit;
+    ORIGINAL(NOTIFY) = fake_notify;
     on_delete = fake;
     parse("{\"id\":\"83886080\",\"content\":\"red\"}");
     assert(!is_gray(0, 100));
     send(1, "{\"id\":\"83886080\",\"channel_id\":\"5\"}");
     assert(is_gray(0, 100) && is_gray(1, 100) && !is_gray(0, 48));
+    // Their menus.
+    ORIGINAL(MESSAGE_MENU) = fake_message_menu;
+    ORIGINAL(CONVERSATION_MENU) = fake_conversation_menu;
+    ORIGINAL(NEW_ITEM) = fake_new_item;
+    ORIGINAL(GROW) = fake_grow;
+    ORIGINAL(GLOBAL) = fake_global;
+    for (int n = 0; n < FUNCTIONS; n++) if (!ORIGINAL(n)) ORIGINAL(n) = fake; // Not called.
+    Vec menu;
+    char global[0x28] = {0};
+    message_menu(&menu, (uint64_t[20]){[18] = 5, [19] = 83886080}, NULL, global, NULL, NULL, 2.5f);
+    assert(menu.len == 2 && !strcmp(label(&menu, 0), "Hide log") && !strcmp(label(&menu, 1), "Clear log"));
+    free(menu.items);
+    message_menu(&menu, (uint64_t[20]){[19] = 1}, NULL, global, NULL, NULL, 2.5f);
+    assert(!menu.len);
+    void *(*list[5])(void *) = {[4] = (void *(*)(void *))fake_global};
+    conversation_menu(&menu, NULL, 1, (uint64_t[57]){[56] = 5}, global, list);
+    assert(menu.len == 2 && !strcmp(label(&menu, 1), "Clear all logs in this channel"));
+    free(menu.items);
+
     on_click((size_t[]){TOGGLE, 83886080});
     expect("MESSAGE_UPDATE {\"id\":\"83886080\",\"channel_id\":\"5\",\"content\":\"red\"}");
     assert(!is_gray(0, 100));

@@ -1,0 +1,43 @@
+#include "../plugins/rustcord.c"
+#include <assert.h>
+
+void rustcord_start_settings(void) {}
+void rustcord_start_message_logger(void) {}
+void rustcord_start_silent_typing(void) {}
+void rustcord_start_no_reply_mention(void) {}
+void rustcord_start_clear_urls(void) {}
+void rustcord_start_anonymise_file_names(void) {}
+
+// Functions to find: each adds a number to its argument.
+#define ADD(name, n) \
+    ".globl " name "\n.type " name ", @function\n" name ":\n.cfi_startproc\n" \
+    "push %rbx\n.byte 0x48, 0x81, 0xec\n.long 0x90\nlea " #n "(%rdi), %rax\nadd $0x90, %rsp\npop %rbx\nret\n.cfi_endproc\n"
+__asm__(".text\n" ADD("one", 0x11) ADD("two", 0x22) ADD("twin", 0x33) ADD("other_twin", 0x33));
+size_t one(size_t), two(size_t), twin(size_t);
+
+static size_t hook_one(size_t), hook_two(size_t);
+static const Function list[] = {
+    {"one", "53 48 81 ec ?? ?? ?? ?? 48 8d 47 11", hook_one, 0, NULL},
+    {"two", "53 48 81 ec ?? ?? ?? ?? 48 8d 47 22", hook_two, 19, NULL},
+};
+static Function *functions; // Not in the data of the program, where pointers are replaced.
+static size_t hook_one(size_t n) { return ((size_t (*)(size_t))functions[0].original)(n) + 1000; }
+static size_t hook_two(size_t n) { return ((size_t (*)(size_t))functions[1].original)(n) + 2000; }
+static size_t (*volatile pointer)(size_t) = one;
+
+int main(void) {
+    functions = memcpy(malloc(sizeof list), list, sizeof list);
+
+    // Nothing changes if a function is missing or not the only one.
+    Function twins[] = {functions[0], {"twin", "53 48 81 ec ?? ?? ?? ?? 48 8d 47 33", NULL, 0, NULL}, {"none", "53 48 81 ec 00", NULL, 0, NULL}};
+    assert(rustcord_find("Twins", twins, 3) == 2 && twins[0].original == (void *)one && !twins[1].original && !twins[2].original);
+    rustcord_hook("Twins", twins, 3);
+    assert(!strcmp(broken, "Twins") && pointer(1) == 0x12);
+
+    // Pointers, then code.
+    rustcord_hook("Both", functions, 2);
+    assert(!strcmp(broken, "Twins"));
+    assert(pointer(1) == 0x12 + 1000 && one(1) == 0x12);
+    assert(two(1) == 0x23 + 2000);
+    puts("TEST_RUSTCORD_OK");
+}
