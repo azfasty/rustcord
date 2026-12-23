@@ -19,6 +19,21 @@ void rustcord_run(const char *command, const char *argument) { snprintf(ran, siz
 
 static int refreshes;
 void rustcord_refresh_badges(void) { refreshes++; }
+static const char *supporters[2];
+char *rustcord_supporters(const char *group) { const char *names = supporters[!strcmp(group, "top supporters")]; return names ? strdup(names) : NULL; }
+
+// A page is the titles and the names that were added to it.
+static char drawn[256];
+static void fake_section(void *out, Section *section) { ((Element *)out)->words[0] = (uint64_t)section->title.at, ((Element *)out)->words[1] = (uint64_t)section->texts[0].at; assert(strlen(section->texts[0].at) == section->texts[0].len); }
+static void fake_add(Section *section, Element *element) { (void)section; snprintf(drawn + strlen(drawn), sizeof drawn - strlen(drawn), "%s: %s\n", (char *)element->words[0], (char *)element->words[1]); }
+static void expect_supporters(const char *top, const char *all, const char *expected) {
+    supporters[1] = top, supporters[0] = all;
+    Section page = new_section(NULL);
+    *drawn = 0;
+    add_supporters(&page, 1);
+    add_supporters(&page, 0);
+    assert(!strcmp(drawn, expected));
+}
 
 static int redrawn;
 static void fake_redraw(void *app, uint32_t index, uint32_t version) { assert(!app && index == 4 && version == 5); redrawn++; }
@@ -77,6 +92,12 @@ int main(void) {
 
     on_button((size_t[]){REFRESH_BADGES}, NULL, NULL, NULL);
     assert(refreshes == 1);
+
+    section_to_element = fake_section;
+    add_element = fake_add;
+    expect_supporters(NULL, NULL, "Supporters: Nobody yet.\n");
+    for (int i = 0; i < 2; i++) expect_supporters("Al", "Bo, Cy", "Top Supporters: Al\nSupporters: Bo, Cy\n");
+    expect_supporters("Al, Di", NULL, "Top Supporters: Al, Di\nSupporters: Nobody yet.\n");
 
     // Only our two pages change.
     Text name = {0, NULL, 0};

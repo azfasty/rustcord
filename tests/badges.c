@@ -35,9 +35,40 @@ static void write_list(const char *text) {
     fclose(file);
 }
 
+// Discord's side: each picture is a new address, and one of the two is chosen.
+static uint64_t made;
+static unsigned char moved;
+static const uint64_t *chosen, *dropped;
+static void *fake_picture(uint64_t *out, Picture *picture, const void *other, int option, float width, float height) {
+    assert(!other && option == 3 && width == 20 && height == 22);
+    moved = picture->moves;
+    out[0] = 4, out[1] = made += 16;
+    return out;
+}
+static void *fake_choice(void *out, int when, const uint64_t *hdr, const uint64_t *normal) { chosen = when ? hdr : normal, dropped = when ? normal : hdr; return out; }
+static int moves(const char *url, int shared) {
+    size_t len = strlen(url);
+    char *text = malloc(16 + len), *at = shared ? text : text + 16;
+    memcpy(text + 16, url, len);
+    uint64_t hdr[4] = {0}, normal[4] = {1};
+    int out;
+    Picture picture = {.kind = shared ? 0x19 : 0x18, .at = at, .len = len};
+    assert(new_picture(hdr, &picture, NULL, 3, 20, 22) == hdr);
+    assert(choose_picture(&out, 0, hdr, normal) == &out);
+    int result = moved;
+    assert(chosen == (result ? hdr : normal) && dropped == (result ? normal : hdr));
+    choose_picture(&out, 1, hdr, normal); // On an HDR screen.
+    assert(chosen == hdr && dropped == normal);
+    hdr[1]++; // Another picture.
+    choose_picture(&out, 0, hdr, normal);
+    assert(chosen == normal);
+    free(text);
+    return result;
+}
+
 #define USER(id) "{\"user\":{\"bio\":\"\",\"id\":\"" id "\"},\"badges\":"
-#define CAKE "{\"id\":\"rustcord-cake\",\"icon\":\"rustcord-cake\",\"description\":\"A \\\"cake\\\"\",\"icon_src\":\"" FOLDER "cake.png\"}"
-#define BOSS "{\"id\":\"rustcord-boss\",\"icon\":\"rustcord-boss\",\"description\":\"Boss\",\"icon_src\":\"https://a.b/c.png\",\"link\":\"https://a.b\"}"
+#define CAKE "{\"id\":\"rustcord-cake\",\"icon\":\"rustcord-cake\",\"description\":\"A \\\"cake\\\"\",\"icon_src\":\"" FOLDER "cake.png#rustcord\"}"
+#define BOSS "{\"id\":\"rustcord-boss\",\"icon\":\"rustcord-boss\",\"description\":\"Boss\",\"icon_src\":\"https://a.b/c.png#rustcord\",\"link\":\"https://a.b\"}"
 
 int main(void) {
     strcpy(path, "/tmp/rustcord-test-XXXXXX");
@@ -61,6 +92,20 @@ int main(void) {
     assert(reads == 2);
     fails = 0;
 
+    const struct { const char *list, *names; } groups[] = {
+        {"[\"Al\"]", "Al"}, {"[\"Al\", \"D\u00e9d\u00e9\" , 5, \"C, d\"]", "Al, D\u00e9d\u00e9, C, d"}, {"[]", NULL}, {"\"Al\"", NULL}, {"5", NULL}, {"[\"Al", NULL},
+    };
+    for (size_t i = 0; i < sizeof groups / sizeof *groups; i++) {
+        char list[128], *names;
+        snprintf(list, sizeof list, "{\"top supporters\": [\"Top\"], \"supporters\": %s}", groups[i].list);
+        write_list(list);
+        names = rustcord_supporters("supporters");
+        assert(!names == !groups[i].names && (!names || !strcmp(names, groups[i].names)));
+        free(names);
+    }
+    assert(!rustcord_supporters("others"));
+    write_list("{\"badges\": {\"cake\": {\"text\": \"A \\\"cake\\\"\", \"image\": \"cake.png\"}, \"boss\": {\"link\": \"https://a.b\", \"image\": \"https://a.b/c.png\", \"text\": \"Boss\"}}, \"users\": {\"7\": [\"boss\", \"cake\"]}}");
+
     // An old list, then broken ones.
     assert(downloads == 1);
     refreshed -= 1000;
@@ -71,5 +116,12 @@ int main(void) {
     for (size_t i = 0; i < sizeof broken / sizeof *broken; i++) write_list(broken[i]), expect(USER("7") "[]}", USER("7") "[]}");
     unlink(path);
     expect(USER("7") "[]}", USER("7") "[]}");
+    assert(!rustcord_supporters("supporters"));
+
+    pictures[NEW_PICTURE].original = fake_picture, pictures[CHOOSE_PICTURE].original = fake_choice;
+    for (int shared = 0; shared < 2; shared++) {
+        assert(moves("https://a.b/c.png#rustcord", shared) && moves("x#rustcord", shared));
+        assert(!moves("https://a.b/c.png", shared) && !moves("#rustcord", shared) && !moves("", shared) && !moves("https://a.b/#rustcord.png", shared));
+    }
     puts("TEST_BADGES_OK");
 }

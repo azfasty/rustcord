@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="gear" gradientUnits="userSpaceOnUse" x1="10" y1="10" x2="118" y2="118"><stop offset="0" stop-color="#fff3b0"/><stop offset=".45" stop-color="#ffc93c"/><stop offset="1" stop-color="#e0861a"/></linearGradient>
+    <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a1238"/><stop offset="1" stop-color="#3d0a20"/></linearGradient>
+    <linearGradient id="heart" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff9db5"/><stop offset=".5" stop-color="#ff4d7d"/><stop offset="1" stop-color="#d81b60"/></linearGradient>
+  </defs>
+  <g stroke-linejoin="round">
+    <polygon points="54.17,14.98 57.06,2.39 70.94,2.39 73.83,14.98 84.86,18.56 94.60,10.08 105.83,18.23 100.77,30.12 107.59,39.50 120.45,38.36 124.74,51.56 113.66,58.20 113.66,69.80 124.74,76.44 120.45,89.64 107.59,88.50 100.77,97.88 105.83,109.77 94.60,117.92 84.86,109.44 73.83,113.02 70.94,125.61 57.06,125.61 54.17,113.02 43.14,109.44 33.40,117.92 22.17,109.77 27.23,97.88 20.41,88.50 7.55,89.64 3.26,76.44 14.34,69.80 14.34,58.20 3.26,51.56 7.55,38.36 20.41,39.50 27.23,30.12 22.17,18.23 33.40,10.08 43.14,18.56" fill="url(#gear)" stroke="url(#gear)" stroke-width="4"><animateTransform attributeName="transform" type="rotate" from="0 64 64" to="36 64 64" dur="1.6s" repeatCount="indefinite"/></polygon>
+  </g>
+  <circle cx="64" cy="64" r="42" fill="url(#disc)"/>
+  <g transform="translate(64 65)"><g><animateTransform attributeName="transform" type="scale" values="1;1.16;1;1.09;1;1" keyTimes="0;.15;.3;.45;.6;1" dur="1.6s" repeatCount="indefinite"/><g transform="scale(.74) translate(-64 -66)">
+    <path d="M64 101 C40 82 27 70 27 53 C27 40 36 32 46.5 32 C54 32 60.5 36 64 43 C67.5 36 74 32 81.5 32 C92 32 101 40 101 53 C101 70 88 82 64 101 Z" fill="url(#heart)" stroke="url(#heart)" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M39 53 Q39 44 47 43" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="6" stroke-linecap="round"/>
+  </g></g></g>
+</svg>

@@ -8,9 +8,19 @@
         "pancake": {
             "text": "Pancake",
             "image": "pancake.png"
+        },
+        "supporter": {
+            "text": "RustCord Supporter",
+            "image": "supporter.png"
+        },
+        "top-supporter": {
+            "text": "RustCord Top Supporter",
+            "image": "top-supporter.webp"
         }
     },
     "users": {
         "1440445626939736135": ["owner", "pancake"]
-    }
+    },
+    "top supporters": [],
+    "supporters": []
 }

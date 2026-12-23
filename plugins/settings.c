@@ -216,6 +216,20 @@ static void add_buttons(Section *section) {
     }
 }
 
+// The names are the description of a section that has nothing else.
+static void add_supporters(Section *page, int top) {
+    static char *shown[2];
+    char *names = rustcord_supporters(top ? "top supporters" : "supporters");
+    if (!names && top) return;
+    if (names && shown[top] && !strcmp(names, shown[top])) free(names);
+    else shown[top] = names; // The old names are not freed, because Discord may still show them.
+    Section section = new_section(top ? "Top Supporters" : "Supporters");
+    section.texts[0] = text(shown[top] ? shown[top] : "Nobody yet.");
+    Element element;
+    section_to_element(&element, &section);
+    add_element(page, &element);
+}
+
 static void *draw(void *out, void *view, void *window, const uint64_t *context) {
     if (!open_page) return ((void *(*)(void *, void *, void *, const uint64_t *))functions[DRAW].original)(out, view, window, context);
     memcpy(view_id, context + 1, sizeof view_id);
@@ -233,6 +247,8 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context) 
     add_switches(&switches, 0, MESSAGE_LOGGER);
     section_to_element(&element, &switches);
     add_element(&page, &element);
+    add_supporters(&page, 1);
+    add_supporters(&page, 0);
     section_to_element(out, &page);
     return out;
 }

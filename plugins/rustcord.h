@@ -31,6 +31,8 @@ void rustcord_path(char path[4096], const char *name);
 void rustcord_run(const char *command, const char *argument);
 // Downloads the list of badges again, in the background.
 void rustcord_refresh_badges(void);
+// The names of a group of supporters, from the same list, or NULL. To be freed.
+char *rustcord_supporters(const char *group);
 
 void rustcord_start_settings(void);
 void rustcord_start_custom_css(void);
