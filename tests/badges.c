@@ -2,7 +2,6 @@
 #include <assert.h>
 #include <unistd.h>
 
-int rustcord_enabled[PLUGINS] = {[BADGES] = 1};
 static char path[64];
 static int downloads;
 void rustcord_path(char out[4096], const char *name) { assert(!strcmp(name, "badges.json")); strcpy(out, path); }
@@ -62,12 +61,9 @@ int main(void) {
     assert(reads == 2);
     fails = 0;
 
-    // Turned off, then an old list, then broken ones.
-    rustcord_enabled[BADGES] = 0;
-    refreshed -= 1000;
-    expect(USER("7") "[]}", USER("7") "[]}");
+    // An old list, then broken ones.
     assert(downloads == 1);
-    rustcord_enabled[BADGES] = 1;
+    refreshed -= 1000;
     expect(USER("7") "[]}", USER("7") "[" BOSS "," CAKE "]}");
     expect(USER("7") "[]}", USER("7") "[" BOSS "," CAKE "]}");
     assert(downloads == 2);

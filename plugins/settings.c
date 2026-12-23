@@ -13,7 +13,6 @@
 static const struct { const char *id, *name, *description; } plugins[PLUGINS] = {
     [CUSTOM_CSS] = {"rustcord-custom-css", "Enable Custom CSS", "Apply the colors of your QuickCSS. Restart Discord to see a change."},
     [BLOCK_ANALYTICS] = {"rustcord-block-analytics", "Block Discord Analytics", "Block Discord's tracking analytics and crash reports. Restart Discord after a change."},
-    [BADGES] = {"rustcord-badges", "Show RustCord Badges", "Show the badges that RustCord gives to some profiles. Their list is downloaded from GitHub."},
     [MESSAGE_LOGGER] = {"rustcord-message-logger", "MessageLogger", "Keeps deleted messages, in red, and the old versions of edited ones, in gray."},
     [SILENT_TYPING] = {"rustcord-silent-typing", "SilentTyping", "Nobody sees that you are typing."},
     [NO_REPLY_MENTION] = {"rustcord-no-reply-mention", "NoReplyMention", "Replies do not ping the person, unless you turn the ping on for that reply."},
@@ -22,7 +21,7 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [UNINDENT] = {"rustcord-unindent", "Unindent", "Removes the extra indentation of the code blocks you send."},
     [SEND_TIMESTAMPS] = {"rustcord-send-timestamps", "SendTimestamps", "Turns a time in backticks, such as `14:30`, into one that everyone sees in their own time zone."},
 };
-int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [BADGES] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1};
+int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1};
 
 enum { EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, VIEW_SOURCE, ACTIONS };
 static const struct { const char *id, *name, *description, *button; } actions[ACTIONS] = {

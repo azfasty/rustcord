@@ -92,8 +92,8 @@ static char *add_badges(Span json, size_t *len) {
 static void *read_profile(void *out, const Reader *reader) {
     void *(*original)(void *, const Reader *) = (void *(*)(void *, const Reader *))function.original;
     size_t len;
-    char *json = rustcord_enabled[BADGES] ? add_badges(reader->json, &len) : NULL;
-    if (rustcord_enabled[BADGES] && time(NULL) - refreshed > 600) rustcord_refresh_badges();
+    char *json = add_badges(reader->json, &len);
+    if (time(NULL) - refreshed > 600) rustcord_refresh_badges();
     if (!json) return original(out, reader);
     original(out, &(Reader){{json, len}, {0}, {json, len}});
     free(json);
@@ -103,5 +103,5 @@ static void *read_profile(void *out, const Reader *reader) {
 
 void rustcord_start_badges(void) {
     rustcord_hook("Badges", &function, 1);
-    if (rustcord_enabled[BADGES]) rustcord_refresh_badges();
+    rustcord_refresh_badges();
 }

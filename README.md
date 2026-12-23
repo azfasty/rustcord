@@ -23,13 +23,12 @@ When Discord restarts itself after an update, RustCord is not loaded. Quit it an
 
 Discord's settings get a RustCord section with two pages.
 
-**RustCord** has buttons to edit your QuickCSS, open the settings folder and reload the badges and restart Discord, and three switches, all on:
+**RustCord** has buttons to edit your QuickCSS, open the settings folder and reload the badges and restart Discord, and two switches, both on:
 
 | Setting | What it does |
 | ------- | ------------ |
 | Enable Custom CSS | Applies the colors of your QuickCSS |
 | Block Discord Analytics | Stops the tracking events, the metrics and the crash reports |
-| Show RustCord Badges | Shows the [badges](#badges) of RustCord on profiles |
 
 **Plugins** has a switch for each plugin. Your choices and your QuickCSS are in `~/.config/rustcord`.
 
