@@ -19,9 +19,11 @@
         }
     },
     "users": {
-        "1440445626939736135": ["owner", "pancake"]
+        "1440445626939736135": ["owner", "top-supporter", "pancake"]
     },
-    "decorations": {},
+    "decorations": {
+        "1440445626939736135": "gear"
+    },
     "top supporters": [],
     "supporters": []
 }
