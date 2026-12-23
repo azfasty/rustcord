@@ -1,11 +1,13 @@
 // Shows the badges of badges/badges.json, in RustCord's repository, on the profiles of its users.
 // They are added to the profile that Discord receives, and Discord then draws them like its own,
-// except that their pictures can move: GIF, WebP and APNG files. The avatar decorations of the same list
-// are added too.
+// except that their pictures can move: GIF, WebP and APNG files. The same list gives avatar decorations,
+// which show everywhere.
 #define _GNU_SOURCE
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <time.h>
 #include "json.h"
 #include "rustcord.h"
@@ -34,13 +36,24 @@ static Function pictures[PICTURES] = {
     [CHOOSE_PICTURE] = {"HDR or normal picture",
         "41 57 41 56 53 48 81 ec ?? ?? ?? ?? 49 89 ce 49 89 d7 48 89 fb 0f 10 02 0f 10 4a 10 0f 29 4c 24 50", choose_picture, 0, NULL},
 };
-// The address of a decoration comes from its number. Ours are names of up to 8 characters, read as a number
-// that Discord never gives: its own contain a date, and these would be decades away.
+// Discord looks for the look of a user everywhere it shows them. The address of a decoration then comes
+// from its number. Ours are names of up to 8 characters, read as a number that Discord never gives: its
+// own contain a date, and these would be decades away.
+typedef struct { uint64_t decoration, number, expires, date, asset; } Look; // Only its start. The first is 2 without decoration.
+typedef struct { uint64_t user, number; } Decoration;
 typedef struct { size_t capacity; char *at; size_t len; } String;
 static void *decoration_address(String *out, const void *hosts, uint64_t number, int moves, const char *variant, size_t len);
-static Function decoration = {"decoration address",
-    "55 41 57 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 49 89 f6 48 89 fb 48 89 54 24 20 4d 85 c0 74 ?? 4d 85 c9 74 ?? 48 8d 44 24 "
-    "28 4c 89 00 4c 89 48 08 48 8d 54 24 40", decoration_address, 0, NULL};
+static void *user_look(Look *out, const void *account, uint64_t in_server, uint64_t server, uint64_t user, uint64_t now);
+enum { NEW_ADDRESS, USER_LOOK, DECORATIONS };
+static Function decorating[DECORATIONS] = {
+    [NEW_ADDRESS] = {"decoration address",
+        "55 41 57 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 49 89 f6 48 89 fb 48 89 54 24 20 4d 85 c0 74 ?? 4d 85 c9 74 ?? 48 8d "
+        "44 24 28 4c 89 00 4c 89 48 08 48 8d 54 24 40", decoration_address, 0, NULL},
+    [USER_LOOK] = {"look of a user",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 ce 4d 89 c5 48 89 cd 49 89 d7 49 89 f4 48 89 fb 48 8d 7c 24 "
+        "68 4c 89 c2 ff 15 ?? ?? ?? ?? 83 7c 24 68 ff 74 ?? 48 8d bc 24 f8 00 00 00", user_look, 0, NULL},
+};
+static _Atomic(Decoration *) decorations; // Ends with a zero. An old list is not freed, it may be in use.
 static _Thread_local uint64_t last_picture; // If it is one of ours.
 static time_t refreshed;
 
@@ -147,33 +160,58 @@ static int name_of(uint64_t number, char name[9]) {
     return len;
 }
 
-static uint64_t decoration_of(Span user) {
-    char *list = read_list(), id[32], name[9];
+static uint64_t number_of(Span string) {
+    char name[9];
     uint64_t number = 0;
-    if (list && copy(id, sizeof id, user) && copy(name, sizeof name, get(get((Span){list, strlen(list)}, "decorations"), id)))
-        for (const char *p = name; *p; p++) number = number << 8 | (unsigned char)*p;
-    free(list);
+    if (copy(name, sizeof name, string)) for (const char *p = name; *p; p++) number = number << 8 | (unsigned char)*p;
     return name_of(number, name) ? number : 0;
 }
 
-// The same for the decoration, which replaces the one that the user has.
-static char *add_decoration(Span json, size_t *len) {
-    Span user = get(json, "user"), old = get(user, "avatar_decoration_data");
-    uint64_t number = decoration.original ? decoration_of(get(user, "id")) : 0;
-    char *result = NULL;
-    FILE *out = number ? open_memstream(&result, len) : NULL;
-    if (!out) return NULL;
-    const char *at = old.len ? old.at : user.at + 1;
-    fwrite(json.at, 1, at - json.at, out);
-    if (!old.len) fputs("\"avatar_decoration_data\":", out);
-    fprintf(out, "{\"asset\":\"rustcord\",\"sku_id\":\"%" PRIu64 "\",\"expires_at\":null}%s", number, old.len ? "" : ",");
-    fwrite(at + old.len, 1, json.at + json.len - at - old.len, out);
-    if (fclose(out)) free(result), result = NULL;
-    return result;
+static void read_decorations(void) {
+    char *list = read_list(), id[32], *result = NULL;
+    size_t len;
+    Span json = list ? get((Span){list, strlen(list)}, "decorations") : (Span){0};
+    const char *end = json.at + json.len;
+    FILE *out = open_memstream(&result, &len);
+    if (!out) { free(list); return; }
+    for (const char *p = json.at, *next; json.len && *json.at == '{' && (p = memchr(p, '"', end - p)); p = next) { // The JSON is valid.
+        const char *value = skip_space(skip_space(skip_string(p, end), end) + 1, end);
+        next = skip_value(value, end);
+        Decoration new = {copy(id, sizeof id, (Span){p, skip_string(p, end) - p}) ? strtoull(id, NULL, 10) : 0, number_of((Span){value, next - value})};
+        if (new.user && new.number) fwrite(&new, sizeof new, 1, out);
+    }
+    fwrite(&(Decoration){0}, sizeof(Decoration), 1, out);
+    if (!fclose(out)) atomic_store(&decorations, (Decoration *)result);
+    free(list);
+}
+
+// Reads the list again if a download changed it.
+static _Atomic time_t checked;
+static void update_decorations(void) {
+    static struct timespec changed;
+    struct stat file;
+    char path[4096];
+    time_t now = time(NULL), last = atomic_load(&checked);
+    if (now == last || !atomic_compare_exchange_strong(&checked, &last, now)) return;
+    rustcord_path(path, "badges.json");
+    if (stat(path, &file) || !memcmp(&file.st_mtim, &changed, sizeof changed)) return;
+    changed = file.st_mtim;
+    read_decorations();
+}
+
+static void *user_look(Look *out, const void *account, uint64_t in_server, uint64_t server, uint64_t user, uint64_t now) {
+    ((void *(*)(Look *, const void *, uint64_t, uint64_t, uint64_t, uint64_t))decorating[USER_LOOK].original)(out, account, in_server, server, user, now);
+    update_decorations();
+    const Decoration *decoration = atomic_load(&decorations);
+    while (decoration && decoration->user && decoration->user != user) decoration++;
+    if (!decoration || !decoration->user) return out;
+    if (out->decoration == 2) out->asset = -1; // No text. It had no value yet.
+    out->decoration = 1, out->number = decoration->number, out->expires = 0;
+    return out;
 }
 
 static void *decoration_address(String *out, const void *hosts, uint64_t number, int moves, const char *variant, size_t len) {
-    void *(*original)(String *, const void *, uint64_t, int, const char *, size_t) = (void *(*)(String *, const void *, uint64_t, int, const char *, size_t))decoration.original;
+    void *(*original)(String *, const void *, uint64_t, int, const char *, size_t) = (void *(*)(String *, const void *, uint64_t, int, const char *, size_t))decorating[NEW_ADDRESS].original;
     char name[9], ours[sizeof FOLDER + 32];
     if (!name_of(number, name)) return original(out, hosts, number, moves, variant, len);
     len = snprintf(ours, sizeof ours, FOLDER "decorations/%s.%s", name, moves & 0xff ? "webp" : "png");
@@ -186,15 +224,11 @@ static void *decoration_address(String *out, const void *hosts, uint64_t number,
 static void *read_profile(void *out, const Reader *reader) {
     void *(*original)(void *, const Reader *) = (void *(*)(void *, const Reader *))function.original;
     size_t len;
-    char *badges = add_badges(reader->json, &len);
-    Span json = badges ? (Span){badges, len} : reader->json;
-    char *decorated = add_decoration(json, &len);
-    if (decorated) json = (Span){decorated, len};
+    char *json = add_badges(reader->json, &len);
     if (time(NULL) - refreshed > 600) rustcord_refresh_badges();
-    if (json.at == reader->json.at) return original(out, reader);
-    original(out, &(Reader){json, {0}, json});
-    free(badges);
-    free(decorated);
+    if (!json) return original(out, reader);
+    original(out, &(Reader){{json, len}, {0}, {json, len}});
+    free(json);
     if (*(const int *)out == 2) original(out, reader); // An error: the list is not valid.
     return out;
 }
@@ -218,6 +252,6 @@ static void *choose_picture(void *out, int when, const uint64_t *hdr, const uint
 void rustcord_start_badges(void) {
     rustcord_hook("Badges", &function, 1);
     rustcord_hook("Animated badges", pictures, PICTURES);
-    rustcord_hook("Decorations", &decoration, 1);
+    rustcord_hook("Decorations", decorating, DECORATIONS);
     rustcord_refresh_badges();
 }

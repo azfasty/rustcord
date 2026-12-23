@@ -80,6 +80,29 @@ static void address(uint64_t number, int moves, const char *variant, const char 
     free(out.at);
 }
 
+// Discord's side: the user has no decoration, or one with a text.
+static int decorated;
+static void *fake_look(Look *out, const void *account, uint64_t in_server, uint64_t server, uint64_t user, uint64_t now) {
+    assert(account == path && in_server == 1 && server == 1ULL << 41 && user && now == 1ULL << 40);
+    if (decorated) *out = (Look){1, 99, 1, 98, 97};
+    else out->decoration = 2;
+    return out;
+}
+static uint64_t decoration_after(const char *list, uint64_t user) {
+    uint64_t number = 0;
+    if (list) write_list(list);
+    for (decorated = 0; decorated < 2; decorated++) {
+        Look look = {5, 5, 5, 5, 5};
+        checked = 0; // A second later.
+        assert(user_look(&look, path, 1, 1ULL << 41, user, 1ULL << 40) == &look);
+        if (look.decoration == 2) { assert(!decorated && look.asset == 5); continue; }
+        if (look.number == 99) { assert(decorated && !number && look.expires == 1 && look.asset == 97); continue; }
+        assert(look.decoration == 1 && !look.expires && look.asset == (decorated ? 97 : (uint64_t)-1) && (!decorated || number == look.number));
+        number = look.number;
+    }
+    return number;
+}
+
 #define USER(id) "{\"user\":{\"bio\":\"\",\"id\":\"" id "\"},\"badges\":"
 #define CAKE "{\"id\":\"rustcord-cake\",\"icon\":\"rustcord-cake\",\"description\":\"A \\\"cake\\\"\",\"icon_src\":\"" FOLDER "cake.png#rustcord\"}"
 #define BOSS "{\"id\":\"rustcord-boss\",\"icon\":\"rustcord-boss\",\"description\":\"Boss\",\"icon_src\":\"https://a.b/c.png#rustcord\",\"link\":\"https://a.b\"}"
@@ -133,24 +156,17 @@ int main(void) {
     assert(!rustcord_supporters("supporters"));
 
     // Decorations: "gear" is 0x67656172.
-    #define GEAR "{\"asset\":\"rustcord\",\"sku_id\":\"1734697330\",\"expires_at\":null}"
-    #define WITH(value, badges) "{\"badges\":[" badges "],\"user\":{\"id\":\"7\",\"avatar_decoration_data\":" value ",\"x\":1},\"y\":[2]}"
-    const char *decorations = "{\"badges\": {\"cake\": {\"text\": \"A \\\"cake\\\"\", \"image\": \"cake.png\"}}, \"users\": {\"6\": [\"cake\"]},"
-        "\"decorations\": {\"7\": \"gear\", \"6\": \"gear\", \"5\": \"too-long-\", \"4\": \"../x\", \"3\": \"\", \"2\": 5}}";
-    write_list(decorations);
-    expect(WITH("null", ""), WITH("null", "")); // The function that makes the addresses is missing.
-    decoration.original = fake_address;
-    expect(WITH("null", ""), WITH(GEAR, ""));
-    expect(WITH("{\"asset\":\"a\",\"sku_id\":\"1\"}", ""), WITH(GEAR, ""));
-    expect(WITH(GEAR, ""), WITH(GEAR, ""));
-    expect("{\"user\": {\"id\":\"6\"},\"badges\":[]}", "{\"user\": {\"avatar_decoration_data\":" GEAR ",\"id\":\"6\"},\"badges\":[" CAKE "]}");
-    const char *const plain[] = {USER("5") "[]}", USER("4") "[]}", USER("3") "[]}", USER("2") "[]}", USER("1") "[]}", "{\"user\":{\"id\":7}}"};
-    for (size_t i = 0; i < sizeof plain / sizeof *plain; i++) expect(plain[i], plain[i]);
-    fails = 1;
-    expect(WITH("null", ""), WITH("null", ""));
-    fails = 0;
+    decorating[NEW_ADDRESS].original = fake_address, decorating[USER_LOOK].original = fake_look;
+    assert(!decoration_after(NULL, 7));
+    const char *const list = "{\"decorations\": {\"7\": \"gear\", \"5\": \"too-long-\", \"4\": \"../x\", \"3\": \"\", \"2\": 5, \"x\": \"gear\", \"1440445626939736135\" : \"a-b\"}, \"users\": {\"8\": [\"gear\"]}}";
+    assert(decoration_after(list, 7) == 0x67656172 && decoration_after(NULL, 1440445626939736135ULL) == 0x612d62);
+    for (uint64_t id = 1; id < 10; id++) assert(id == 7 || !decoration_after(NULL, id));
+    assert(!decoration_after("{\"decorations\": {}}", 7) && decoration_after("{\"decorations\":{\"6\":\"b\",\"7\":\"a\"}}", 7) == 'a');
+    const char *const bad[] = {"{\"decorations\": []}", "{\"decorations\": \"7\"}", "{\"decorations\": 5}", "{\"decorations\": {\"7\"", "{\"decorations\": {\"7\":", "{\"decorations\": {\"7\": \"gear", "{\"decorations\": {\"7\": \"gear\"", "{}", ""};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) assert(!decoration_after(bad[i], 7));
+    decoration_after(list, 7);
     unlink(path);
-    expect(WITH("null", ""), WITH("null", ""));
+    assert(decoration_after(NULL, 7) == 0x67656172); // The last list stays.
 
     address(0x67656172, 0, NULL, FOLDER "decorations/gear.png");
     address(0x67656172, 1, "wide", FOLDER "decorations/gear.webp");
