@@ -66,6 +66,20 @@ static int moves(const char *url, int shared) {
     return result;
 }
 
+// Discord's side: the variant is a part of the address.
+static void *fake_address(String *out, const void *hosts, uint64_t number, int moves, const char *variant, size_t len) {
+    assert(!hosts);
+    out->at = malloc(out->capacity = 200 + len);
+    out->len = sprintf(out->at, "https://cdn/shop/%" PRIu64 "/%.*s%s%s", number, (int)len, variant ? variant : "", len ? "/" : "", moves ? "animated" : "static");
+    return out;
+}
+static void address(uint64_t number, int moves, const char *variant, const char *expected) {
+    String out;
+    assert(decoration_address(&out, NULL, number, moves, variant, variant ? strlen(variant) : 0) == &out);
+    if (out.len != strlen(expected) || memcmp(out.at, expected, out.len)) { fprintf(stderr, "expected %s\n     got %.*s\n", expected, (int)out.len, out.at); abort(); }
+    free(out.at);
+}
+
 #define USER(id) "{\"user\":{\"bio\":\"\",\"id\":\"" id "\"},\"badges\":"
 #define CAKE "{\"id\":\"rustcord-cake\",\"icon\":\"rustcord-cake\",\"description\":\"A \\\"cake\\\"\",\"icon_src\":\"" FOLDER "cake.png#rustcord\"}"
 #define BOSS "{\"id\":\"rustcord-boss\",\"icon\":\"rustcord-boss\",\"description\":\"Boss\",\"icon_src\":\"https://a.b/c.png#rustcord\",\"link\":\"https://a.b\"}"
@@ -117,6 +131,34 @@ int main(void) {
     unlink(path);
     expect(USER("7") "[]}", USER("7") "[]}");
     assert(!rustcord_supporters("supporters"));
+
+    // Decorations: "gear" is 0x67656172.
+    #define GEAR "{\"asset\":\"rustcord\",\"sku_id\":\"1734697330\",\"expires_at\":null}"
+    #define WITH(value, badges) "{\"badges\":[" badges "],\"user\":{\"id\":\"7\",\"avatar_decoration_data\":" value ",\"x\":1},\"y\":[2]}"
+    const char *decorations = "{\"badges\": {\"cake\": {\"text\": \"A \\\"cake\\\"\", \"image\": \"cake.png\"}}, \"users\": {\"6\": [\"cake\"]},"
+        "\"decorations\": {\"7\": \"gear\", \"6\": \"gear\", \"5\": \"too-long-\", \"4\": \"../x\", \"3\": \"\", \"2\": 5}}";
+    write_list(decorations);
+    expect(WITH("null", ""), WITH("null", "")); // The function that makes the addresses is missing.
+    decoration.original = fake_address;
+    expect(WITH("null", ""), WITH(GEAR, ""));
+    expect(WITH("{\"asset\":\"a\",\"sku_id\":\"1\"}", ""), WITH(GEAR, ""));
+    expect(WITH(GEAR, ""), WITH(GEAR, ""));
+    expect("{\"user\": {\"id\":\"6\"},\"badges\":[]}", "{\"user\": {\"avatar_decoration_data\":" GEAR ",\"id\":\"6\"},\"badges\":[" CAKE "]}");
+    const char *const plain[] = {USER("5") "[]}", USER("4") "[]}", USER("3") "[]}", USER("2") "[]}", USER("1") "[]}", "{\"user\":{\"id\":7}}"};
+    for (size_t i = 0; i < sizeof plain / sizeof *plain; i++) expect(plain[i], plain[i]);
+    fails = 1;
+    expect(WITH("null", ""), WITH("null", ""));
+    fails = 0;
+    unlink(path);
+    expect(WITH("null", ""), WITH("null", ""));
+
+    address(0x67656172, 0, NULL, FOLDER "decorations/gear.png");
+    address(0x67656172, 1, "wide", FOLDER "decorations/gear.webp");
+    address(0x612d62303979787aULL, 0x101, NULL, FOLDER "decorations/a-b09yxz.webp");
+    address(1440445626939736400ULL, 1, NULL, "https://cdn/shop/1440445626939736400/animated");
+    address(1440445626939736400ULL, 0, "wide", "https://cdn/shop/1440445626939736400/wide/static");
+    address(0, 0, NULL, "https://cdn/shop/0/static");
+    address(0x67006172, 0, NULL, "https://cdn/shop/1728078194/static");
 
     pictures[NEW_PICTURE].original = fake_picture, pictures[CHOOSE_PICTURE].original = fake_choice;
     for (int shared = 0; shared < 2; shared++) {

@@ -1,8 +1,9 @@
 // Shows the badges of badges/badges.json, in RustCord's repository, on the profiles of its users.
 // They are added to the profile that Discord receives, and Discord then draws them like its own,
-// except that their pictures can move: GIF, WebP and APNG files.
+// except that their pictures can move: GIF, WebP and APNG files. The avatar decorations of the same list
+// are added too.
 #define _GNU_SOURCE
-#include <stdint.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -33,6 +34,13 @@ static Function pictures[PICTURES] = {
     [CHOOSE_PICTURE] = {"HDR or normal picture",
         "41 57 41 56 53 48 81 ec ?? ?? ?? ?? 49 89 ce 49 89 d7 48 89 fb 0f 10 02 0f 10 4a 10 0f 29 4c 24 50", choose_picture, 0, NULL},
 };
+// The address of a decoration comes from its number. Ours are names of up to 8 characters, read as a number
+// that Discord never gives: its own contain a date, and these would be decades away.
+typedef struct { size_t capacity; char *at; size_t len; } String;
+static void *decoration_address(String *out, const void *hosts, uint64_t number, int moves, const char *variant, size_t len);
+static Function decoration = {"decoration address",
+    "55 41 57 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 49 89 f6 48 89 fb 48 89 54 24 20 4d 85 c0 74 ?? 4d 85 c9 74 ?? 48 8d 44 24 "
+    "28 4c 89 00 4c 89 48 08 48 8d 54 24 40", decoration_address, 0, NULL};
 static _Thread_local uint64_t last_picture; // If it is one of ours.
 static time_t refreshed;
 
@@ -72,10 +80,15 @@ char *rustcord_supporters(const char *group) {
     return result;
 }
 
+static int copy(char *out, size_t size, Span string) {
+    if (!is_string(string) || string.len - 2 >= size) return 0;
+    snprintf(out, size, "%.*s", (int)string.len - 2, string.at + 1);
+    return 1;
+}
+
 static void write_badge(FILE *out, Span badges, Span name) {
     char key[64];
-    if (name.len - 2 >= sizeof key) return;
-    snprintf(key, sizeof key, "%.*s", (int)name.len - 2, name.at + 1);
+    if (!copy(key, sizeof key, name)) return;
     Span badge = get(badges, key), text = get(badge, "text"), image = get(badge, "image"), link = get(badge, "link");
     if (!is_string(text) || !is_string(image)) return;
     fprintf(out, "{\"id\":\"rustcord-%s\",\"icon\":\"rustcord-%s\",\"description\":%.*s,\"icon_src\":\"%s%.*s" MARK "\"", key, key,
@@ -88,8 +101,7 @@ static void write_badge(FILE *out, Span badges, Span name) {
 static char *badges_of(Span user) {
     char *list = read_list(), id[32], *result = NULL;
     size_t len;
-    if (!list || !is_string(user) || user.len - 2 >= sizeof id) { free(list); return NULL; }
-    snprintf(id, sizeof id, "%.*s", (int)user.len - 2, user.at + 1);
+    if (!list || !copy(id, sizeof id, user)) { free(list); return NULL; }
     Span json = {list, strlen(list)}, names = get(get(json, "users"), id), badges = get(json, "badges");
     const char *end = names.at + names.len;
     FILE *out = names.len ? open_memstream(&result, &len) : NULL;
@@ -123,14 +135,66 @@ static char *add_badges(Span json, size_t *len) {
     return result;
 }
 
+static int name_of(uint64_t number, char name[9]) {
+    int len = 0;
+    for (int shift = 56; shift >= 0; shift -= 8) {
+        unsigned char c = number >> shift;
+        if (!c && !len) continue;
+        if (c != '-' && !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'z')) return 0;
+        name[len++] = c;
+    }
+    name[len] = 0;
+    return len;
+}
+
+static uint64_t decoration_of(Span user) {
+    char *list = read_list(), id[32], name[9];
+    uint64_t number = 0;
+    if (list && copy(id, sizeof id, user) && copy(name, sizeof name, get(get((Span){list, strlen(list)}, "decorations"), id)))
+        for (const char *p = name; *p; p++) number = number << 8 | (unsigned char)*p;
+    free(list);
+    return name_of(number, name) ? number : 0;
+}
+
+// The same for the decoration, which replaces the one that the user has.
+static char *add_decoration(Span json, size_t *len) {
+    Span user = get(json, "user"), old = get(user, "avatar_decoration_data");
+    uint64_t number = decoration.original ? decoration_of(get(user, "id")) : 0;
+    char *result = NULL;
+    FILE *out = number ? open_memstream(&result, len) : NULL;
+    if (!out) return NULL;
+    const char *at = old.len ? old.at : user.at + 1;
+    fwrite(json.at, 1, at - json.at, out);
+    if (!old.len) fputs("\"avatar_decoration_data\":", out);
+    fprintf(out, "{\"asset\":\"rustcord\",\"sku_id\":\"%" PRIu64 "\",\"expires_at\":null}%s", number, old.len ? "" : ",");
+    fwrite(at + old.len, 1, json.at + json.len - at - old.len, out);
+    if (fclose(out)) free(result), result = NULL;
+    return result;
+}
+
+static void *decoration_address(String *out, const void *hosts, uint64_t number, int moves, const char *variant, size_t len) {
+    void *(*original)(String *, const void *, uint64_t, int, const char *, size_t) = (void *(*)(String *, const void *, uint64_t, int, const char *, size_t))decoration.original;
+    char name[9], ours[sizeof FOLDER + 32];
+    if (!name_of(number, name)) return original(out, hosts, number, moves, variant, len);
+    len = snprintf(ours, sizeof ours, FOLDER "decorations/%s.%s", name, moves & 0xff ? "webp" : "png");
+    original(out, hosts, number, moves, ours, len); // This puts the variant in the address, and only it is kept.
+    const char *at = memmem(out->at, out->len, ours, len);
+    if (at) memmove(out->at, at, len), out->len = len;
+    return out;
+}
+
 static void *read_profile(void *out, const Reader *reader) {
     void *(*original)(void *, const Reader *) = (void *(*)(void *, const Reader *))function.original;
     size_t len;
-    char *json = add_badges(reader->json, &len);
+    char *badges = add_badges(reader->json, &len);
+    Span json = badges ? (Span){badges, len} : reader->json;
+    char *decorated = add_decoration(json, &len);
+    if (decorated) json = (Span){decorated, len};
     if (time(NULL) - refreshed > 600) rustcord_refresh_badges();
-    if (!json) return original(out, reader);
-    original(out, &(Reader){{json, len}, {0}, {json, len}});
-    free(json);
+    if (json.at == reader->json.at) return original(out, reader);
+    original(out, &(Reader){json, {0}, json});
+    free(badges);
+    free(decorated);
     if (*(const int *)out == 2) original(out, reader); // An error: the list is not valid.
     return out;
 }
@@ -154,5 +218,6 @@ static void *choose_picture(void *out, int when, const uint64_t *hdr, const uint
 void rustcord_start_badges(void) {
     rustcord_hook("Badges", &function, 1);
     rustcord_hook("Animated badges", pictures, PICTURES);
+    rustcord_hook("Decorations", &decoration, 1);
     rustcord_refresh_badges();
 }
