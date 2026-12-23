@@ -1,8 +1,8 @@
 #pragma once
 #include <stddef.h>
 
-// The first two are on the RustCord page of the settings, the others on the Plugins page.
-enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLUGINS };
+// The first three are on the RustCord page of the settings, the others on the Plugins page.
+enum { CUSTOM_CSS, BLOCK_ANALYTICS, BADGES, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
 
@@ -29,10 +29,13 @@ void rustcord_write(void *at, const void *bytes, size_t len);
 void rustcord_path(char path[4096], const char *name);
 // Runs a shell command, where $0 is the argument.
 void rustcord_run(const char *command, const char *argument);
+// Downloads the list of badges again, in the background.
+void rustcord_refresh_badges(void);
 
 void rustcord_start_settings(void);
 void rustcord_start_custom_css(void);
 void rustcord_start_block_analytics(void);
+void rustcord_start_badges(void);
 void rustcord_start_message_logger(void);
 void rustcord_start_silent_typing(void);
 void rustcord_start_no_reply_mention(void);

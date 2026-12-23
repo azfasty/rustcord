@@ -5,6 +5,7 @@ const char *__asan_default_options(void) { return "intercept_memmem=0"; } // It 
 void rustcord_start_settings(void) {}
 void rustcord_start_custom_css(void) {}
 void rustcord_start_block_analytics(void) {}
+void rustcord_start_badges(void) {}
 void rustcord_start_message_logger(void) {}
 void rustcord_start_silent_typing(void) {}
 void rustcord_start_no_reply_mention(void) {}

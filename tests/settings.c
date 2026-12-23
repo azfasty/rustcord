@@ -17,6 +17,9 @@ void rustcord_write(void *at, const void *bytes, size_t len) { memcpy(at, bytes,
 void rustcord_path(char path[4096], const char *name) { snprintf(path, 4096, "%s/rustcord/%s", dir, name); }
 void rustcord_run(const char *command, const char *argument) { snprintf(ran, sizeof ran, "%s|%s", command, argument); }
 
+static int refreshes;
+void rustcord_refresh_badges(void) { refreshes++; }
+
 static int redrawn;
 static void fake_redraw(void *app, uint32_t index, uint32_t version) { assert(!app && index == 4 && version == 5); redrawn++; }
 static void *fake_title(void *out, int page) { (void)page; return out; }
@@ -71,6 +74,9 @@ int main(void) {
     file = fopen(path, "r");
     assert(fgets(css, sizeof css, file) && !strcmp(css, "mine"));
     fclose(file);
+
+    on_button((size_t[]){REFRESH_BADGES}, NULL, NULL, NULL);
+    assert(refreshes == 1);
 
     // Only our two pages change.
     Text name = {0, NULL, 0};

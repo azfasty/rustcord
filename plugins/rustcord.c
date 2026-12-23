@@ -181,6 +181,7 @@ __attribute__((constructor)) static void start(void) {
     unsetenv("LD_PRELOAD"); // Programs that Discord opens must not inherit it.
     rustcord_start_custom_css();
     rustcord_start_block_analytics();
+    rustcord_start_badges();
     rustcord_start_message_logger();
     rustcord_start_silent_typing();
     rustcord_start_no_reply_mention();

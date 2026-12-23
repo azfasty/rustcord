@@ -1,0 +1,16 @@
+{
+    "badges": {
+        "owner": {
+            "text": "RustCord Owner",
+            "image": "owner.png",
+            "link": "https://github.com/azfasty/rustcord"
+        },
+        "pancake": {
+            "text": "Pancake",
+            "image": "pancake.png"
+        }
+    },
+    "users": {
+        "1440445626939736135": ["owner", "pancake"]
+    }
+}

@@ -3,11 +3,11 @@
 Plugins for the new Discord on Linux, the native client written in Rust. RustCord loads into the official client when it starts: there is no separate client, and Discord's files do not change.
 
 > [!IMPORTANT]
-> Made for Discord **2.0.101989** and **2.0.102170**, Linux x64. Discord updates can break plugins. You then get a notification that lists the ones that do not work.
+> Made for Discord **2.0.102170**, Linux x64. Discord updates can break plugins. You then get a notification that lists the ones that do not work.
 
 ## Install
 
-You need gcc and Discord installed from its package, not from Flatpak or Snap.
+You need gcc, curl and Discord installed from its package, not from Flatpak or Snap.
 
 ```sh
 git clone https://github.com/azfasty/rustcord
@@ -23,12 +23,13 @@ When Discord restarts itself after an update, RustCord is not loaded. Quit it an
 
 Discord's settings get a RustCord section with two pages.
 
-**RustCord** has buttons to edit your QuickCSS, open the settings folder and restart Discord, and two switches, both on:
+**RustCord** has buttons to edit your QuickCSS, open the settings folder and reload the badges and restart Discord, and three switches, all on:
 
 | Setting | What it does |
 | ------- | ------------ |
 | Enable Custom CSS | Applies the colors of your QuickCSS |
 | Block Discord Analytics | Stops the tracking events, the metrics and the crash reports |
+| Show RustCord Badges | Shows the [badges](#badges) of RustCord on profiles |
 
 **Plugins** has a switch for each plugin. Your choices and your QuickCSS are in `~/.config/rustcord`.
 
@@ -46,6 +47,30 @@ This Discord is not a web page, so it has no real CSS. Its themes give colors th
 ```
 
 Only `--name: color;` lines work, with `#hex`, `rgb()`, `hsl()` and `var()`. Selectors are ignored. Restart Discord to see a change.
+
+### Badges
+
+<img src="badges/owner.png" width="32" alt="RustCord Owner"> <img src="badges/pancake.png" width="32" alt="Pancake">
+
+[`badges/badges.json`](badges/badges.json) says who has which badge. Everyone with RustCord sees them on profiles, next to Discord's own badges.
+
+```json
+{
+    "badges": {
+        "pancake": { "text": "Pancake", "image": "pancake.png", "link": "https://example.com" }
+    },
+    "users": {
+        "1440445626939736135": ["pancake"]
+    }
+}
+```
+
+- `text` shows when the mouse is over the badge.
+- `image` is a file of the `badges` folder, or a full address. A square PNG of 128 pixels works well.
+- `link` is optional, and opens when the badge is clicked.
+- `users` has the id of each user, with their badges in order.
+
+RustCord downloads this list from GitHub when Discord starts, and again at most every 10 minutes when a profile opens. Refresh Badges does it at once. GitHub itself can take 5 minutes to show a change.
 
 ## Plugins
 
