@@ -49,7 +49,7 @@ Only `--name: color;` lines work, with `#hex`, `rgb()`, `hsl()` and `var()`. Sel
 
 ### Badges
 
-<img src="badges/owner.png" width="32" alt="RustCord Owner"> <img src="badges/pancake.png" width="32" alt="Pancake"> <img src="badges/supporter.png" width="32" alt="RustCord Supporter"> <img src="badges/top-supporter.webp" width="32" alt="RustCord Top Supporter"> <img src="badges/decorations/gear.webp" width="64" alt="Gear decoration">
+<img src="badges/owner.png" width="32" alt="RustCord Owner"> <img src="badges/pancake.png" width="32" alt="Pancake">
 
 [`badges/badges.json`](badges/badges.json) says who has which badge and which decoration around their avatar. Everyone with RustCord sees the badges on profiles, next to Discord's own, and the decorations everywhere.
 
@@ -62,7 +62,7 @@ Only `--name: color;` lines work, with `#hex`, `rgb()`, `hsl()` and `var()`. Sel
         "1440445626939736135": ["pancake"]
     },
     "decorations": {
-        "1440445626939736135": "gear"
+        "1440445626939736135": "flames"
     },
     "top supporters": ["Alice"],
     "supporters": ["Bob", "Carol"]
@@ -73,8 +73,16 @@ Only `--name: color;` lines work, with `#hex`, `rgb()`, `hsl()` and `var()`. Sel
 - `image` is a file of the `badges` folder, or a full address. A square PNG of 128 pixels works well. GIF, WebP and APNG files can be animated.
 - `link` is optional, and opens when the badge is clicked.
 - `users` has the id of each user, with their badges in order.
-- `decorations` has the id of each user, with a name of up to 8 lowercase letters, digits and dashes. `gear` is `badges/decorations/gear.webp` on profiles, where it can be animated, and `gear.png` in lists. Both are squares of 240 pixels, with the avatar in the 200 pixels of the middle.
+- `decorations` has the id of each user, with a name of up to 8 lowercase letters, digits and dashes. `flames` is `badges/decorations/flames.webp` on profiles, where it can be animated, and `flames.png` in lists. Both are squares of 240 pixels, with the avatar in the 200 pixels of the middle.
 - `top supporters` and `supporters` are the names on the RustCord page of the settings.
+
+To make a decoration from a transparent GIF, with ImageMagick:
+
+```sh
+mkdir -p badges/decorations
+magick flames.gif -coalesce -resize 240x240 badges/decorations/flames.webp
+magick 'badges/decorations/flames.webp[0]' badges/decorations/flames.png
+```
 
 RustCord downloads this list from GitHub when Discord starts, and again at most every 10 minutes when a profile opens. Refresh Badges does it at once. GitHub itself can take 5 minutes to show a change.
 
