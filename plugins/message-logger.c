@@ -32,7 +32,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct Message {
     uint64_t id, channel, guild;
     char *content, *history; // NULL if unknown.
-    int deleted, hidden;
+    int deleted, plain; // Plain if the highlight of the deletion is off.
 } cache[65536];
 
 static const char *skip_string(const char *p, const char *end) {
@@ -148,8 +148,8 @@ static char *build_update(const struct Message *message, size_t *len) {
     write_ids(out, message);
     if (message->content) {
         fputs(",\"content\":\"", out);
-        if (message->history && !message->hidden) fputs(message->history, out);
-        if (!message->deleted || message->hidden) fputs(message->content, out);
+        if (message->history) fputs(message->history, out);
+        if (!message->deleted || message->plain) fputs(message->content, out);
         else write_marked(out, *message->content ? message->content : "Message deleted", RED_MARK);
         fputc('"', out);
     } else {
@@ -167,7 +167,7 @@ static char *build_deletion(Span id, Span channel, Span guild, size_t *len) {
     message->channel = number(channel);
     message->guild = number(guild);
     message->deleted = 1;
-    message->hidden = 0;
+    message->plain = 0;
     char *json = build_update(message, len);
     pthread_mutex_unlock(&lock);
     return json;
@@ -212,7 +212,6 @@ static char *build_edit(Span json, size_t *len) {
         }
     }
     store(id, text);
-    cache[i].hidden = 0;
     if (!skip && cache[i].history) {
         FILE *out = open_memstream(&result, len);
         if (out) {
@@ -457,7 +456,7 @@ static int is_logged(const struct Message *message) { return message->deleted ||
 static void toggle(struct Message *message) {
     size_t len;
     pthread_mutex_lock(&lock);
-    message->hidden = !message->hidden;
+    message->plain = !message->plain;
     char *json = build_update(message, &len); // Leaked, like every edit.
     pthread_mutex_unlock(&lock);
     if (json) send_event(EDIT, message->channel, json, len);
@@ -494,7 +493,10 @@ static int on_click(const size_t *click) {
     return 1;
 }
 
-static void add_item(Vec *menu, const char *label, size_t action, uint64_t id) {
+// Discord's numbers for its icons.
+enum { EYE = 0x11f, CLOCK = 0x88, NO_ICON = 0xffff };
+
+static void add_item(Vec *menu, size_t position, const char *label, int icon, int red, size_t action, uint64_t id) {
     static const struct { void *drop; size_t size, align; int (*call[3])(const size_t *); } functions = {NULL, 16, 8, {on_click, on_click, on_click}};
     // Reused after 256 items, more than open menus can hold.
     static Click clicks[256];
@@ -503,13 +505,15 @@ static void add_item(Vec *menu, const char *label, size_t action, uint64_t id) {
     Text text = {0x18, label, strlen(label)};
     *click = (Click){1 << 30, 1 << 30, action, id}; // Never freed by Phoenix.
     if (menu->len == menu->capacity) ((void (*)(Vec *))ORIGINAL(GROW))(menu);
-    char *item = menu->items + menu->len++ * ITEM_SIZE;
+    char *item = menu->items + position * ITEM_SIZE;
+    memmove(item + ITEM_SIZE, item, (menu->len++ - position) * ITEM_SIZE);
     memset(item, 0, ITEM_SIZE);
     *(uint64_t *)item = 2; // A simple item.
     *(const void **)(item + 0x10) = click;
     *(const void **)(item + 0x18) = &functions;
     ((void (*)(void *, Text *, int, int))ORIGINAL(NEW_ITEM))(item + 0x20, &text, 0, 0);
-    item[0x20 + 0x1ee] = 2; // Red.
+    memcpy(item + 0x20 + 0x1d8, &(uint16_t){icon}, sizeof(uint16_t));
+    if (red) item[0x20 + 0x1ee] = 2;
 }
 
 static int can_add_items(void) {
@@ -523,8 +527,8 @@ static Vec *message_menu(Vec *out, const uint64_t *view, void *target, char *glo
     struct Message *message = &cache[slot(id)];
     if (!id || message->id != id || !is_logged(message) || !can_add_items()) return out;
     app = *(void **)(global + 0x20);
-    if (message->content) add_item(out, message->hidden ? "Show log" : "Hide log", TOGGLE, id);
-    add_item(out, "Clear log", CLEAR, id);
+    if (message->deleted && message->content) add_item(out, out->len, "Toggle Deleted Highlight", EYE, 0, TOGGLE, id);
+    add_item(out, out->len, "Clear Message History", CLOCK, 1, CLEAR, id);
     return out;
 }
 
@@ -540,7 +544,7 @@ static uint64_t find_logs(const uint64_t *channels, int count) {
 static void add_channel_item(Vec *menu, uint64_t channel, char *global) {
     if (!menu->len || menu->len > menu->capacity || !can_add_items()) return;
     app = *(void **)(global + 0x20);
-    add_item(menu, "Clear all logs in this channel", CLEAR_CHANNEL, channel);
+    add_item(menu, 1, "Clear Message Log", NO_ICON, 1, CLEAR_CHANNEL, channel); // After "Mark As Read".
 }
 
 static Vec *channel_menu(Vec *out, uint64_t channel, const char *a, size_t b, void *window, void *context) {
@@ -582,7 +586,7 @@ static void *paint_image(char *window, const float *bounds, void *a, void *b, vo
         uint64_t id;
         memcpy(&id, ids + i * 40 + 8, sizeof id);
         const struct Message *message = &cache[slot(id)];
-        grayscale = id && message->id == id && message->deleted && !message->hidden;
+        grayscale = id && message->id == id && message->deleted && !message->plain;
     }
     pthread_mutex_unlock(&lock);
     return ((void *(*)(char *, const float *, void *, void *, void *, size_t, int))ORIGINAL(PAINT_IMAGE))(window, bounds, a, b, image, frame, grayscale);

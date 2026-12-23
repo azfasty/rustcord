@@ -24,7 +24,7 @@ fi
 
 mkdir -p "$data/rustcord" "$data/applications"
 # A new file, since Discord may be using the old one.
-gcc -Wall -Wextra -shared -fPIC -O2 -fexceptions -o "$library.new" plugins/*.c
+gcc -Wall -Wextra -shared -fPIC -O2 -fexceptions -o "$library.new" plugins/*.c -lm
 mv "$library.new" "$library"
 sed "s|^Exec=|Exec=env LD_PRELOAD=$library |" "$system" > "$entry"
 echo "Installed. Quit Discord, then start it from the app menu."

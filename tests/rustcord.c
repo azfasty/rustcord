@@ -1,7 +1,10 @@
 #include "../plugins/rustcord.c"
 #include <assert.h>
 
+const char *__asan_default_options(void) { return "intercept_memmem=0"; } // It reads the whole program.
 void rustcord_start_settings(void) {}
+void rustcord_start_custom_css(void) {}
+void rustcord_start_block_analytics(void) {}
 void rustcord_start_message_logger(void) {}
 void rustcord_start_silent_typing(void) {}
 void rustcord_start_no_reply_mention(void) {}
@@ -14,6 +17,9 @@ void rustcord_start_anonymise_file_names(void) {}
     "push %rbx\n.byte 0x48, 0x81, 0xec\n.long 0x90\nlea " #n "(%rdi), %rax\nadd $0x90, %rsp\npop %rbx\nret\n.cfi_endproc\n"
 __asm__(".text\n" ADD("one", 0x11) ADD("two", 0x22) ADD("twin", 0x33) ADD("other_twin", 0x33));
 size_t one(size_t), two(size_t), twin(size_t);
+// A function that calls another through a pointer.
+void caller(void);
+__asm__(".text\n.globl caller\n.type caller, @function\ncaller:\nnop\ncall *callee(%rip)\nret\n.data\ncallee: .quad twin\n.text\n");
 
 static size_t hook_one(size_t), hook_two(size_t);
 static const Function list[] = {
@@ -39,5 +45,31 @@ int main(void) {
     assert(!strcmp(broken, "Twins"));
     assert(pointer(1) == 0x12 + 1000 && one(1) == 0x12);
     assert(two(1) == 0x23 + 2000);
+
+    Function with_call = {.original = (void *)caller};
+    assert(rustcord_called(&with_call, 1) == (void *)twin && !rustcord_called(&with_call, 0) && !rustcord_called(&(Function){0}, 1));
+
+    // Bytes that the data has twice. They are made here, or the text to search would be a third.
+    static char copies[2][16] = {"_wice", "_wice"};
+    char wanted[16];
+    copies[0][0] = copies[1][0] = 't';
+    strcpy(wanted, copies[0]);
+    void *found = rustcord_search(NULL, wanted, 6);
+    assert(found == copies[0] && (found = rustcord_search(found, wanted, 6)) == copies[1] && !rustcord_search(found, wanted, 6));
+
+    // Data that is read-only can change.
+    static const char constant[] = "constant";
+    const char *volatile text = constant;
+    rustcord_write((void *)text, "CON", 3);
+    assert(!memcmp(text, "CONstant", 8));
+
+    char path[4096];
+    setenv("XDG_CONFIG_HOME", "/c", 1);
+    rustcord_path(path, "x");
+    assert(!strcmp(path, "/c/rustcord/x"));
+    unsetenv("XDG_CONFIG_HOME");
+    setenv("HOME", "/h", 1);
+    rustcord_path(path, "x");
+    assert(!strcmp(path, "/h/.config/rustcord/x"));
     puts("TEST_RUSTCORD_OK");
 }

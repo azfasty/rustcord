@@ -1,7 +1,8 @@
 #pragma once
 #include <stddef.h>
 
-enum { MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, PLUGINS };
+// The first two are on the RustCord page of the settings, the others on the Plugins page.
+enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
 
@@ -18,8 +19,20 @@ int rustcord_find(const char *plugin, Function *functions, int count);
 void rustcord_replace(Function *functions, int count);
 // Both, unless a function is missing.
 void rustcord_hook(const char *plugin, Function *functions, int count);
+// What a function calls at an offset, for functions that look like others. Its code must cover the call.
+void *rustcord_called(const Function *function, size_t offset);
+// Finds bytes in Discord's data, after a previous result if there is one.
+void *rustcord_search(const void *previous, const void *bytes, size_t len);
+void rustcord_write(void *at, const void *bytes, size_t len);
+
+// The path of a file of ~/.config/rustcord.
+void rustcord_path(char path[4096], const char *name);
+// Runs a shell command, where $0 is the argument.
+void rustcord_run(const char *command, const char *argument);
 
 void rustcord_start_settings(void);
+void rustcord_start_custom_css(void);
+void rustcord_start_block_analytics(void);
 void rustcord_start_message_logger(void);
 void rustcord_start_silent_typing(void);
 void rustcord_start_no_reply_mention(void);

@@ -1,21 +1,50 @@
 #include "../plugins/settings.c"
 #include <assert.h>
-#include <unistd.h>
 
-void rustcord_hook(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; }
+// Discord's sidebar: the icons of its pages, then its groups.
+static struct { uint16_t icons[6]; char key[36]; uint64_t groups[2][7]; } data = {.icons = {7, 0x2e, 0x213, 0x24b, 0x12c, 8}, .key = "USER_SETTINGS_STAFF_ONLY_SECTION"};
+static char dir[] = "/tmp/rustcord-test-XXXXXX", ran[8192];
+
+int rustcord_find(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; return 0; }
+void rustcord_replace(Function *list, int count) { (void)list, (void)count; }
+void rustcord_missing(const char *plugin, const char *name) { fprintf(stderr, "%s: %s\n", plugin, name); abort(); }
+void *rustcord_called(const Function *function, size_t offset) { (void)function, (void)offset; return NULL; }
+void *rustcord_search(const void *previous, const void *bytes, size_t len) {
+    const char *from = previous ? (const char *)previous + 1 : (const char *)&data;
+    return memmem(from, (const char *)(&data + 1) - from, bytes, len);
+}
+void rustcord_write(void *at, const void *bytes, size_t len) { memcpy(at, bytes, len); }
+void rustcord_path(char path[4096], const char *name) { snprintf(path, 4096, "%s/rustcord/%s", dir, name); }
+void rustcord_run(const char *command, const char *argument) { snprintf(ran, sizeof ran, "%s|%s", command, argument); }
+
 static int redrawn;
 static void fake_redraw(void *app, uint32_t index, uint32_t version) { assert(!app && index == 4 && version == 5); redrawn++; }
 static void *fake_title(void *out, int page) { (void)page; return out; }
 static int fake_visible(int page, size_t flags) { (void)flags; return 0xffffff00 | (page == 2); }
+static void *fake_draw(void *out, void *view, void *window, const uint64_t *context) { (void)view, (void)window, (void)context; return out; }
+static int drawn_page, seen_page;
+static void *fake_draw_page(void *out, int hash, char **view) {
+    assert(hash == 9);
+    drawn_page = (*view)[3], seen_page = open_page;
+    return out;
+}
 
 int main(void) {
-    char dir[] = "/tmp/rustcord-test-XXXXXX", path[64];
+    char path[4096], old[4096];
     assert(mkdtemp(dir));
-    setenv("XDG_CONFIG_HOME", dir, 1);
-    snprintf(path, sizeof path, "%s/rustcord.conf", dir);
     functions[REDRAW].original = fake_redraw;
     functions[TITLE].original = fake_title;
     functions[IS_VISIBLE].original = fake_visible;
+    functions[DRAW].original = fake_draw;
+    functions[DRAW_PAGE].original = fake_draw_page;
+
+    // The choices of older versions are kept.
+    snprintf(old, sizeof old, "%s/rustcord.conf", dir);
+    FILE *file = fopen(old, "w");
+    fputs("Unindent=1\nMessageLogger=0\nUnknown=1\nbroken\n", file);
+    fclose(file);
+    load();
+    assert(access(old, F_OK) && rustcord_enabled[UNINDENT] && !rustcord_enabled[MESSAGE_LOGGER] && rustcord_enabled[BLOCK_ANALYTICS]);
 
     // A switch turns its plugin off, then on, and the choice is kept.
     for (int n = 0; n < PLUGINS; n++) rustcord_enabled[n] = 1;
@@ -30,14 +59,52 @@ int main(void) {
     load();
     assert(rustcord_enabled[SILENT_TYPING]);
 
-    // Only the staff page changes.
+    // Editing the QuickCSS never replaces it.
+    rustcord_path(path, "quick.css");
+    on_button((size_t[]){EDIT_CSS}, NULL, NULL, NULL);
+    assert(strstr(ran, "xdg-open") && strstr(ran, path) && !access(path, F_OK));
+    file = fopen(path, "w");
+    fputs("mine", file);
+    fclose(file);
+    on_button((size_t[]){EDIT_CSS}, NULL, NULL, NULL);
+    char css[16] = "";
+    file = fopen(path, "r");
+    assert(fgets(css, sizeof css, file) && !strcmp(css, "mine"));
+    fclose(file);
+
+    // Only our two pages change.
     Text name = {0, NULL, 0};
     title(&name, 2);
-    assert(!name.at && is_visible(2, 0) && !is_visible(3, 0) && is_visible(PAGE, 0));
-    title(&name, PAGE);
+    assert(!name.at && is_visible(2, 0) && !is_visible(3, 0) && !is_visible(DRAWN_PAGE, 0) && is_visible(RUSTCORD_PAGE, 0) && is_visible(PLUGINS_PAGE, 0));
+    title(&name, PLUGINS_PAGE);
     assert(!strcmp(name.at, "Plugins") && name.len == 7);
+    title(&name, RUSTCORD_PAGE);
+    assert(!strcmp(name.at, "RustCord") && name.len == 8);
+    char view[8] = {0}, *at = view;
+    page_offset = 3;
+    const int pages[][3] = {{2, 2, 0}, {PLUGINS_PAGE, DRAWN_PAGE, PLUGINS_PAGE}, {RUSTCORD_PAGE, DRAWN_PAGE, RUSTCORD_PAGE}, {DRAWN_PAGE, DRAWN_PAGE, 0}};
+    for (int i = 0; i < 4; i++) {
+        view[3] = pages[i][0];
+        assert(draw_page(view, 9, &at) == view && drawn_page == pages[i][1] && seen_page == pages[i][2] && view[3] == pages[i][0] && !open_page);
+    }
+    assert(draw(view, NULL, NULL, NULL) == view); // Discord's own page.
+
+    // The group of the sidebar, but not another use of its key.
+    uint64_t group[] = {(uint64_t)data.key, 32, (uint64_t)"Staff Only", 10, 77, (uint64_t)view, 3};
+    memcpy(data.groups[1], group, sizeof group);
+    memcpy(data.groups[0], group, 16);
+    data.groups[0][2] = (uint64_t)"Other text";
+    add_section();
+    assert(data.icons[0] == 7 && data.icons[1] == 0x2e && data.icons[2] == 0x22a && data.icons[3] == 0x201 && data.icons[4] == 0x12c);
+    const uint64_t *ours = data.groups[1];
+    assert(data.groups[0][0] == (uint64_t)data.key && !strcmp((char *)ours[0], "RUSTCORD") && ours[1] == 8 && !strcmp((char *)ours[2], "RustCord") && ours[3] == 8 && !ours[4]);
+    assert(ours[6] == 2 && ((unsigned char *)ours[5])[0] == RUSTCORD_PAGE && ((unsigned char *)ours[5])[1] == PLUGINS_PAGE);
 
     unlink(path);
+    rustcord_path(path, "settings.conf");
+    unlink(path);
+    rustcord_path(path, "");
+    rmdir(path);
     rmdir(dir);
     puts("TEST_SETTINGS_OK");
 }

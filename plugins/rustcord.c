@@ -123,10 +123,51 @@ void rustcord_hook(const char *plugin, Function *functions, int count) {
     if (!rustcord_find(plugin, functions, count)) rustcord_replace(functions, count);
 }
 
-static void notify(const char *text) {
-    char *const command[] = {"sh", "-c", "notify-send -a RustCord RustCord \"$0\" &", (char *)text, NULL};
+void *rustcord_called(const Function *function, size_t offset) {
+    const unsigned char *at = (const unsigned char *)function->original + offset;
+    int32_t distance;
+    if (!function->original || at[0] != 0xff || at[1] != 0x15) return NULL; // Not a call through a pointer.
+    memcpy(&distance, at + 2, sizeof distance);
+    return *(void *const *)(at + 6 + distance);
+}
+
+typedef struct { const char *previous; const void *bytes; size_t len; char *found; } Search;
+
+__attribute__((no_sanitize("address")))
+static int search(struct dl_phdr_info *info, size_t size, void *data) {
+    (void)size;
+    Search *request = data;
+    for (int i = 0; i < info->dlpi_phnum && !request->found; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        const char *at = (const char *)(info->dlpi_addr + ph->p_vaddr), *end = at + ph->p_filesz;
+        if (ph->p_type != PT_LOAD || ph->p_flags & PF_X || request->previous >= end) continue;
+        if (request->previous >= at) at = request->previous + 1;
+        request->found = memmem(at, end - at, request->bytes, request->len);
+    }
+    return 1; // The first object is the main program.
+}
+
+void *rustcord_search(const void *previous, const void *bytes, size_t len) {
+    Search request = {previous, bytes, len, NULL};
+    dl_iterate_phdr(search, &request);
+    return request.found;
+}
+
+void rustcord_write(void *at, const void *bytes, size_t len) {
+    uintptr_t first = (uintptr_t)at & -sysconf(_SC_PAGESIZE);
+    if (!mprotect((void *)first, (uintptr_t)at + len - first, PROT_READ | PROT_WRITE)) memcpy(at, bytes, len);
+}
+
+void rustcord_path(char path[4096], const char *name) {
+    const char *config = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+    if (config && *config) snprintf(path, 4096, "%s/rustcord/%s", config, name);
+    else snprintf(path, 4096, "%s/.config/rustcord/%s", home ? home : "", name);
+}
+
+void rustcord_run(const char *command, const char *argument) {
+    char *const arguments[] = {"sh", "-c", (char *)command, (char *)argument, NULL};
     pid_t pid;
-    if (!posix_spawnp(&pid, "sh", NULL, NULL, command, environ)) waitpid(pid, NULL, 0);
+    if (!posix_spawnp(&pid, "sh", NULL, NULL, arguments, environ)) waitpid(pid, NULL, 0);
 }
 
 __attribute__((constructor)) static void start(void) {
@@ -136,8 +177,10 @@ __attribute__((constructor)) static void start(void) {
     path[len < 0 ? 0 : len] = 0;
     const char *name = strrchr(path, '/');
     if (!name || strcmp(name, "/discord-phoenix")) return;
-    unsetenv("LD_PRELOAD"); // Programs that Discord opens must not inherit it.
     rustcord_start_settings();
+    unsetenv("LD_PRELOAD"); // Programs that Discord opens must not inherit it.
+    rustcord_start_custom_css();
+    rustcord_start_block_analytics();
     rustcord_start_message_logger();
     rustcord_start_silent_typing();
     rustcord_start_no_reply_mention();
@@ -145,5 +188,5 @@ __attribute__((constructor)) static void start(void) {
     rustcord_start_anonymise_file_names();
     if (!*broken) { fputs("RustCord: ready\n", stderr); return; }
     snprintf(text, sizeof text, "Discord changed. These do not fully work until RustCord is updated: %s.", broken);
-    notify(text);
+    rustcord_run("notify-send -a RustCord RustCord \"$0\" &", text);
 }

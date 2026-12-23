@@ -1,27 +1,42 @@
-// The Plugins page in the settings, in place of one that only Discord's staff can see.
-// Choices are saved in ~/.config/rustcord.conf.
+// The RustCord section of the settings, in place of pages that only Discord's staff can see.
+// Choices are saved in ~/.config/rustcord/settings.conf.
 #define _GNU_SOURCE
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "rustcord.h"
 
 static const struct { const char *id, *name, *description; } plugins[PLUGINS] = {
+    [CUSTOM_CSS] = {"rustcord-custom-css", "Enable Custom CSS", "Apply the colors of your QuickCSS. Restart Discord to see a change."},
+    [BLOCK_ANALYTICS] = {"rustcord-block-analytics", "Block Discord Analytics", "Block Discord's tracking analytics and crash reports. Restart Discord after a change."},
     [MESSAGE_LOGGER] = {"rustcord-message-logger", "MessageLogger", "Keeps deleted messages, in red, and the old versions of edited ones, in gray."},
     [SILENT_TYPING] = {"rustcord-silent-typing", "SilentTyping", "Nobody sees that you are typing."},
     [NO_REPLY_MENTION] = {"rustcord-no-reply-mention", "NoReplyMention", "Replies do not ping the person, unless you turn the ping on for that reply."},
     [CLEAR_URLS] = {"rustcord-clear-urls", "ClearURLs", "Removes trackers from the links you send."},
     [ANONYMISE_FILE_NAMES] = {"rustcord-anonymise-file-names", "AnonymiseFileNames", "Replaces the names of the files you send with random letters. Discord itself still sees the real name."},
     [UNINDENT] = {"rustcord-unindent", "Unindent", "Removes the extra indentation of the code blocks you send."},
+    [SEND_TIMESTAMPS] = {"rustcord-send-timestamps", "SendTimestamps", "Turns a time in backticks, such as `14:30`, into one that everyone sees in their own time zone."},
 };
-int rustcord_enabled[PLUGINS] = {[MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1};
+int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1};
+
+enum { EDIT_CSS, OPEN_FOLDER, RESTART, VIEW_SOURCE, ACTIONS };
+static const struct { const char *id, *name, *description, *button; } actions[ACTIONS] = {
+    [EDIT_CSS] = {"rustcord-edit-css", "QuickCSS", "Change the colors of Discord with the variables of its themes.", "Edit QuickCSS"},
+    [OPEN_FOLDER] = {"rustcord-open-folder", "Settings folder", "Where RustCord keeps your choices and your QuickCSS.", "Open Settings Folder"},
+    [RESTART] = {"rustcord-restart", "Restart", "Quits Discord and opens it again.", "Restart Discord"},
+    [VIEW_SOURCE] = {"rustcord-view-source", "Source code", "RustCord is free software.", "View Source Code"},
+};
 
 static void *title(void *out, int page);
 static int is_visible(unsigned char page, size_t flags);
 static void *draw(void *out, void *view, void *window, const uint64_t *context);
+static void *draw_page(void *out, int hash, char **view);
 
-enum { TITLE, IS_VISIBLE, DRAW, NEW_SWITCH, SET_LABEL, SET_DESCRIPTION, SET_TITLE, ADD_SWITCH, TO_ELEMENT, REDRAW, FUNCTIONS };
+enum { TITLE, IS_VISIBLE, DRAW, DRAW_PAGE, NEW_SWITCH, NEW_BUTTON, NEW_ROW, ROW_USER, SWITCH_USER, SECTION_USER, ELEMENT_USER, REDRAW, FUNCTIONS };
 static Function functions[FUNCTIONS] = {
     [TITLE] = {"name of a page",
         "53 48 83 ec 20 48 89 fb 40 0f b6 c6 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 48 8d 05 ?? ?? ?? ?? 49 "
@@ -32,44 +47,64 @@ static Function functions[FUNCTIONS] = {
     [DRAW] = {"draw the staff page",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c6 48 89 cb 48 89 d5 49 89 f5 48 89 7c 24 08 4c 8d "
         "bc 24 00 01 00 00", draw, 0, NULL},
+    [DRAW_PAGE] = {"draw the open page",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 d3 48 89 7c 24 10 48 8b 05 ?? ?? ?? ?? 8b 40 20 85 "
+        "c0", draw_page, 0, NULL},
     [NEW_SWITCH] = {"new switch",
         "55 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 48 89 fb c6 44 24 10 18 48 89 74 24 18 48 89 54 24 20", NULL, 0, NULL},
-    [SET_LABEL] = {"set the label of a switch",
-        "41 57 41 56 41 55 41 54 53 49 89 d4 48 89 f3 49 89 fe 4c 8d ae 98 00 00 00 0f b6 86 98 00 00 00 3c ff", NULL, 0, NULL},
-    [SET_DESCRIPTION] = {"set the description of a switch",
-        "41 57 41 56 41 54 53 50 49 89 d7 48 89 f3 49 89 fe 4c 8d a6 b0 00 00 00 4c 89 e7 e8 b8 9b 2a fb", NULL, 0, NULL},
-    [SET_TITLE] = {"set the title of a section",
-        "55 41 57 41 56 41 54 53 48 83 ec 30 48 89 f3 49 89 fe 44 8a 22 41 80 fc ff 74 3f 49 89 d7 49 ff c7 48 8d 7c "
-        "24 18 44 88 27 41 0f 10 07 0f 11 47 01 49 8b 47 0f 48 89 47 10 ff 15 69", NULL, 0, NULL},
-    [ADD_SWITCH] = {"add a switch to a section",
-        "41 56 53 48 83 ec 48 48 89 f3 49 89 fe 48 8d 05 9a 8a af 0f", NULL, 0, NULL},
-    [TO_ELEMENT] = {"section to element",
-        "53 48 81 ec f0 03 00 00 48 89 fb 48 8d bc 24 30 03 00 00 ba 90 00 00 00 ff 15 02 85", NULL, 0, NULL},
+    [NEW_BUTTON] = {"new button",
+        "48 89 f8 48 8b 79 10 48 89 b8 f0 01 00 00 0f 10 01 0f 11 80 e0 01 00 00", NULL, 0, NULL},
+    [NEW_ROW] = {"new row with a button",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 cf 49 89 d6 48 89 f3 49 89 fc 48 8d 35 ?? ?? ?? ?? "
+        "48 8d bc 24 98 01 00 00 ff 15 ?? ?? ?? ?? bf 0c 00 00 00", NULL, 0, NULL},
+    [ROW_USER] = {"row to element",
+        "41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 d6 48 89 fb 80 3e ff 74 ?? 49 89 cf 4c 8d 64 24 28 4c "
+        "89 e7 e8 ?? ?? ?? ?? 4c 8d 6c 24 08 4c 89 ef 4c 89 e6 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+    [SWITCH_USER] = {"switch to element",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c7 f3 0f 11 4c 24 04 f3 0f 11 04 24 48 89 cd 48 89 "
+        "54 24 20 49 89 f4 48 89 fb 48 8d 3d ?? ?? ?? ?? ff 15 ?? ?? ?? ?? 49 89 c6 48 85 c0 0f 84 ?? ?? ?? ?? 49 89 "
+        "d5 4c 89 7c 24 18 4c 89 74 24 08 48 89 54 24 10 4c 8d 7c 24 48 ba 60 02 00 00 4c 89 ff 48 89 ee ff 15 ?? ?? "
+        "?? ?? 48 8d 15 ?? ?? ?? ?? 48 8d 7c 24 28 4c 89 fe ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+    [SECTION_USER] = {"section to element",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 fb 4c 8d b4 24 d8 00 00 00 ba 90 00 00 00 4c 89 f7 "
+        "ff 15 ?? ?? ?? ?? 31 f6 49 83 3e ff 40 0f 95 c6 48 89 df ff 15 ?? ?? ?? ?? 48 89 c7 48 89 d6 ff 15 ?? ?? ?? "
+        "?? 4c 8d 73 40 48 8b 43 40 48 8d 4b 08 48 83 f8 03 4c 8b 23 4c 0f 42 e3 4c 0f 43 f1 41 bd 02 00 00 00 4c 0f "
+        "43 e8 4d 8b 3e 4d 39 fd 0f 86 ?? ?? ?? ?? 4c 89 f8 48 c1 e0 05 49 01 c4 48 8b ac 24 d8 00 00 00 48 c7 84 24 "
+        "d8 00 00 00 ff ff ff ff 48 83 fd ff 0f 84 ?? ?? ?? ?? ba 88 00 00 00 48 8d 7c 24 48 48 8d b4 24 e0 00 00 00 "
+        "ff 15 ?? ?? ?? ?? 48 89 6c 24 40 48 8d 7c 24 20 48 8d 74 24 40 48 8d 15 ?? ?? ?? ?? ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+    [ELEMENT_USER] = {"add an element to a section",
+        "41 56 53 48 83 ec 68 48 89 f3 49 89 fe 0f 10 02 0f 10 4a 10 0f 10 52 20 0f 10 5a 30 48 8d 74 24 20 0f 29 5e "
+        "30 0f 29 56 20 0f 29 4e 10 0f 29 06 48 89 e7 ff 15 ?? ?? ?? ?? 0f 10 04 24 0f 10 4c 24 10 48 8d 74 24 20 0f "
+        "29 06 0f 29 4e 10 48 89 df ff 15 ?? ?? ?? ?? ba 18 01 00 00", NULL, 0, NULL},
     [REDRAW] = {"redraw a view",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d1 89 f2 49 89 fe 89 34 24 89 4c 24 04", NULL, 0, NULL},
 };
-#define PAGE 0x19
+// Discord's numbers for its pages. Ours take the place of two, and are drawn by the code of a third.
+enum { RUSTCORD_PAGE = 0x17, PLUGINS_PAGE, DRAWN_PAGE };
 
 // Rust values, as Phoenix lays them out.
 typedef struct { uint64_t tag; const char *at; size_t len; } Text; // A static SharedString.
-typedef struct { size_t strong, weak, plugin; } Click; // An Rc<dyn Fn>.
-typedef struct { uint64_t element[0x1f0 / 8], texts[0x58 / 8]; const void *click, *click_functions; uint64_t checked; } Switch;
-typedef struct { size_t capacity; const void *children; size_t len; unsigned char texts[3][24]; const void *location; uint64_t unknown[4], style; } Section;
-_Static_assert(sizeof(Switch) == 0x260 && sizeof(Section) == 0x90, "Phoenix's sizes");
+typedef struct { size_t strong, weak, value; } Click; // An Rc<dyn Fn>.
+typedef struct { uint64_t unknown[0x98 / 8]; Text label, description; uint64_t rest[0x180 / 8]; const void *click, *click_functions; uint64_t checked; } Switch;
+typedef struct { uint64_t element[0x2e8 / 8]; const void *click, *click_functions; uint64_t rest[0x68 / 8]; } Button;
+typedef struct { uint64_t words[4]; } Element;
+typedef struct { size_t capacity; const void *children; size_t len; Text title, texts[2]; const void *location; uint64_t unknown[4], style; } Section;
+_Static_assert(sizeof(Switch) == 0x260 && offsetof(Switch, click) == 0x248 && sizeof(Button) == 0x360 && sizeof(Section) == 0x90, "Phoenix's sizes");
 
 static uint32_t view_id[2];
-
-static FILE *open_config(const char *mode) {
-    char path[4096];
-    const char *config = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-    if (config && *config) snprintf(path, sizeof path, "%s/rustcord.conf", config);
-    else snprintf(path, sizeof path, "%s/.config/rustcord.conf", home ? home : "");
-    return fopen(path, mode);
-}
+static int open_page, page_offset;
+static void (*add_element)(Section *section, Element *element);
+static void (*row_to_element)(Element *out, void *row), (*switch_to_element)(Element *out, Switch *full), (*section_to_element)(void *out, Section *section);
+static char library[4096];
 
 static void load(void) {
-    char line[64];
-    FILE *file = open_config("r");
+    char path[4096], old[4096], line[64];
+    rustcord_path(path, "");
+    mkdir(path, 0700);
+    rustcord_path(path, "settings.conf");
+    rustcord_path(old, "../rustcord.conf");
+    if (access(path, F_OK)) rename(old, path); // Where it was before.
+    FILE *file = fopen(path, "r");
     if (!file) return;
     while (fgets(line, sizeof line, file)) {
         char *value = strchr(line, '=');
@@ -81,7 +116,9 @@ static void load(void) {
 }
 
 static void save(void) {
-    FILE *file = open_config("w");
+    char path[4096];
+    rustcord_path(path, "settings.conf");
+    FILE *file = fopen(path, "w");
     if (!file) { perror("RustCord: settings not saved"); return; }
     for (int n = 0; n < PLUGINS; n++) fprintf(file, "%s=%d\n", plugins[n].name, rustcord_enabled[n]);
     if (fclose(file)) perror("RustCord: settings not saved");
@@ -94,51 +131,153 @@ static void on_switch(const size_t *plugin, int checked, void *window, void *app
     ((void (*)(void *, uint32_t, uint32_t))functions[REDRAW].original)(app, view_id[0], view_id[1]);
 }
 
+static void edit_css(void) {
+    char path[4096];
+    rustcord_path(path, "quick.css");
+    FILE *file = fopen(path, "ax"); // Not if it exists.
+    if (file) {
+        fputs("/* Remove the slashes and stars around a line to try it, then restart Discord.\n"
+              "   Only variables that set a color work: Discord is not a web page anymore. */\n:root {\n"
+              "    /* --background-base-lowest: #11111b; */\n    /* --background-base-lower: #181825; */\n"
+              "    /* --background-base-low: #1e1e2e; */\n    /* --background-surface-high: #313244; */\n"
+              "    /* --text-default: #cdd6f4; */\n}\n", file);
+        fclose(file);
+    }
+    rustcord_run("xdg-open \"$0\" &", path);
+}
+
+static void on_button(const size_t *action, const void *event, void *window, void *app) {
+    char path[4096];
+    (void)event, (void)window, (void)app;
+    if (*action == EDIT_CSS) edit_css();
+    if (*action == OPEN_FOLDER) rustcord_path(path, ""), rustcord_run("xdg-open \"$0\" &", path);
+    if (*action == VIEW_SOURCE) rustcord_run("xdg-open \"$0\" &", "https://github.com/azfasty/rustcord");
+    if (*action != RESTART) return;
+    snprintf(path, sizeof path, "%d", getpid());
+    setenv("RUSTCORD", library, 1);
+    rustcord_run("(while kill -0 \"$0\"; do sleep 0.1; done; LD_PRELOAD=\"$RUSTCORD\" exec discord) > /dev/null 2>&1 &", path);
+    kill(getpid(), SIGTERM);
+}
+
 static void *title(void *out, int page) {
-    if ((unsigned char)page != PAGE) return ((void *(*)(void *, int))functions[TITLE].original)(out, page);
-    *(Text *)out = (Text){0x18, "Plugins", 7};
+    page &= 0xff;
+    if (page != RUSTCORD_PAGE && page != PLUGINS_PAGE) return ((void *(*)(void *, int))functions[TITLE].original)(out, page);
+    *(Text *)out = page == RUSTCORD_PAGE ? (Text){0x18, "RustCord", 8} : (Text){0x18, "Plugins", 7};
     return out;
 }
 
 static int is_visible(unsigned char page, size_t flags) {
-    return page == PAGE || (((int (*)(int, size_t))functions[IS_VISIBLE].original)(page, flags) & 1);
+    return page == RUSTCORD_PAGE || page == PLUGINS_PAGE || (((int (*)(int, size_t))functions[IS_VISIBLE].original)(page, flags) & 1);
 }
 
 static Text text(const char *string) { return (Text){0x18, string, strlen(string)}; }
 
-// Labels and descriptions belong to the element, which Phoenix moves.
-static void set_text(Switch *full, int function, const char *string) {
-    uint64_t element[0x1f0 / 8];
-    Text value = text(string);
-    ((void (*)(void *, void *, Text *))functions[function].original)(element, full->element, &value);
-    memcpy(full->element, element, sizeof element);
+static Section new_section(const char *name) {
+    static const struct { const char *file; size_t len; uint32_t line, column; } location = {"rustcord", 8, 1, 1};
+    const Text none = {0xff, NULL, 0};
+    return (Section){0, (void *)8, 0, name ? text(name) : none, {none, none}, &location, {0}, 3};
 }
 
-static void *draw(void *out, void *view, void *window, const uint64_t *context) {
-    static const struct { const char *file; size_t len; uint32_t line, column; } location = {"rustcord", 8, 1, 1};
+static void add_switches(Section *section, size_t first, size_t end) {
     static const struct { void *drop; size_t size, align; void (*call[3])(const size_t *, int, void *, void *); } click_functions = {NULL, 8, 8, {on_switch, on_switch, on_switch}};
     static Click clicks[PLUGINS];
-    (void)view, (void)window;
-    memcpy(view_id, context + 1, sizeof view_id);
-    Section untitled = {0, (void *)8, 0, {{0xff}, {0xff}, {0xff}}, &location, {0}, 3}, section, next;
-    Text label = text("Plugins");
-    ((void (*)(void *, void *, Text *))functions[SET_TITLE].original)(&section, &untitled, &label);
-    for (size_t n = 0; n < PLUGINS; n++) {
+    for (size_t n = first; n < end; n++) {
         Switch full;
+        Element element;
         ((void (*)(void *, const char *, size_t, int))functions[NEW_SWITCH].original)(&full, plugins[n].id, strlen(plugins[n].id), rustcord_enabled[n]);
-        set_text(&full, SET_LABEL, plugins[n].name);
-        set_text(&full, SET_DESCRIPTION, plugins[n].description);
+        full.label = text(plugins[n].name);
+        full.description = text(plugins[n].description);
         clicks[n] = (Click){1 << 30, 1 << 30, n}; // Never freed by Phoenix.
         full.click = &clicks[n];
         full.click_functions = &click_functions;
-        ((void (*)(void *, void *, void *))functions[ADD_SWITCH].original)(&next, &section, &full);
-        section = next;
+        switch_to_element(&element, &full);
+        add_element(section, &element);
     }
-    ((void (*)(void *, void *))functions[TO_ELEMENT].original)(out, &section);
+}
+
+static void add_buttons(Section *section) {
+    static const struct { void *drop; size_t size, align; void (*call[3])(const size_t *, const void *, void *, void *); } click_functions = {NULL, 8, 8, {on_button, on_button, on_button}};
+    static Click clicks[ACTIONS];
+    for (size_t n = 0; n < ACTIONS; n++) {
+        Button button;
+        uint64_t row[0x88 / 8];
+        Element element;
+        Text name = text(actions[n].name), description = text(actions[n].description), label = text(actions[n].button);
+        ((void (*)(void *, const char *, size_t, Text *))functions[NEW_BUTTON].original)(&button, actions[n].id, strlen(actions[n].id), &label);
+        ((char *)&button)[0x357] = 1; // The size, as in Discord's pages.
+        clicks[n] = (Click){1 << 30, 1 << 30, n};
+        button.click = &clicks[n];
+        button.click_functions = &click_functions;
+        ((void (*)(void *, Text *, Text *, Button *))functions[NEW_ROW].original)(row, &name, &description, &button);
+        row_to_element(&element, row);
+        add_element(section, &element);
+    }
+}
+
+static void *draw(void *out, void *view, void *window, const uint64_t *context) {
+    if (!open_page) return ((void *(*)(void *, void *, void *, const uint64_t *))functions[DRAW].original)(out, view, window, context);
+    memcpy(view_id, context + 1, sizeof view_id);
+    if (open_page == PLUGINS_PAGE) {
+        Section section = new_section("Plugins");
+        add_switches(&section, MESSAGE_LOGGER, PLUGINS);
+        section_to_element(out, &section);
+        return out;
+    }
+    Section page = new_section(NULL), buttons = new_section("Quick Actions"), switches = new_section("Settings");
+    Element element;
+    add_buttons(&buttons);
+    section_to_element(&element, &buttons);
+    add_element(&page, &element);
+    add_switches(&switches, 0, MESSAGE_LOGGER);
+    section_to_element(&element, &switches);
+    add_element(&page, &element);
+    section_to_element(out, &page);
     return out;
 }
 
+// Discord has nothing to draw for our pages, so another one is open for the time of the call.
+static void *draw_page(void *out, int hash, char **view) {
+    unsigned char *page = (unsigned char *)*view + page_offset, saved = *page;
+    if (saved == RUSTCORD_PAGE || saved == PLUGINS_PAGE) open_page = saved, *page = DRAWN_PAGE;
+    void *result = ((void *(*)(void *, int, char **))functions[DRAW_PAGE].original)(out, hash, view);
+    *page = saved;
+    open_page = 0;
+    return result;
+}
+
+// Renames the group of the sidebar that holds our pages and gives them icons.
+static void add_section(void) {
+    static const unsigned char pages[] = {RUSTCORD_PAGE, PLUGINS_PAGE};
+    static const char key[] = "USER_SETTINGS_STAFF_ONLY_SECTION";
+    static const uint16_t staff_icons[] = {0x2e, 0x213, 0x24b, 0x12c}, icons[] = {0x22a, 0x201}; // Settings and PuzzlePiece.
+    char *table = rustcord_search(NULL, staff_icons, sizeof staff_icons);
+    if (table) rustcord_write(table + 2, icons, sizeof icons);
+    for (char *name = NULL; (name = rustcord_search(name, key, sizeof key - 1));) {
+        uint64_t start[] = {(uint64_t)name, sizeof key - 1};
+        for (uint64_t *group = NULL; (group = rustcord_search(group, start, sizeof start));) {
+            if (group[3] != 10 || group[6] != 3 || memcmp((char *)group[2], "Staff Only", 10)) continue;
+            // The key and the hash of its translation, which does not exist, the name and the pages.
+            uint64_t ours[] = {(uint64_t)"RUSTCORD", 8, (uint64_t)"RustCord", 8, 0, (uint64_t)pages, sizeof pages};
+            rustcord_write(group, ours, sizeof ours);
+            return;
+        }
+    }
+    rustcord_missing("Settings", "sections");
+}
+
 void rustcord_start_settings(void) {
+    const char *preload = getenv("LD_PRELOAD");
+    snprintf(library, sizeof library, "%s", preload ? preload : "");
     load();
-    rustcord_hook("Plugins page", functions, FUNCTIONS);
+    if (rustcord_find("Settings", functions, FUNCTIONS)) return;
+    add_element = rustcord_called(&functions[ELEMENT_USER], 0x51);
+    row_to_element = rustcord_called(&functions[ROW_USER], 0x36);
+    switch_to_element = rustcord_called(&functions[SWITCH_USER], 0x7d);
+    section_to_element = rustcord_called(&functions[SECTION_USER], 0xd0);
+    // Where the view keeps the open page: the function starts by reading it.
+    char *read = memmem(functions[DRAW_PAGE].original, 0x200, "\x41\x8a\x84\x24", 4);
+    if (!add_element || !row_to_element || !switch_to_element || !section_to_element || !read) { rustcord_missing("Settings", "open page"); return; }
+    memcpy(&page_offset, read + 4, sizeof page_offset);
+    rustcord_replace(functions, FUNCTIONS);
+    add_section();
 }

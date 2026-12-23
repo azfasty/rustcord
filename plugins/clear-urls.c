@@ -1,11 +1,13 @@
 // Removes trackers from the links you send, but not from the messages you edit.
 #define _GNU_SOURCE
+#include <stdlib.h>
 #include <string.h>
 #include "rustcord.h"
 
 typedef struct { size_t capacity; char *at; size_t len; } String;
 
 __attribute__((visibility("hidden"))) size_t rustcord_unindent(char *text, size_t len);
+__attribute__((visibility("hidden"))) char *rustcord_send_timestamps(const char *text, size_t len, size_t *new_len);
 static void *write_message(char *message, void *out);
 static Function function = {"new message to JSON",
     "55 41 57 41 56 41 55 41 54 53 48 83 ec 68 49 89 f6 48 89 fb 48 8b 07 48 89 44 24 38 48 8b 47 10 48 89 44 24 "
@@ -86,7 +88,14 @@ static void *write_message(char *message, void *out) {
     int valid = content->at && content->len <= content->capacity;
     if (valid && rustcord_enabled[CLEAR_URLS]) content->len = clear(content->at, content->len);
     if (valid && rustcord_enabled[UNINDENT]) content->len = rustcord_unindent(content->at, content->len);
-    return ((void *(*)(char *, void *))function.original)(message, out);
+    // This one makes the text longer, so it goes elsewhere for the time of the call.
+    String saved = *content;
+    char *longer = valid && rustcord_enabled[SEND_TIMESTAMPS] ? rustcord_send_timestamps(saved.at, saved.len, &content->len) : NULL;
+    if (longer) content->at = longer;
+    void *result = ((void *(*)(char *, void *))function.original)(message, out);
+    *content = saved;
+    free(longer);
+    return result;
 }
 
-void rustcord_start_clear_urls(void) { rustcord_hook("ClearURLs and Unindent", &function, 1); }
+void rustcord_start_clear_urls(void) { rustcord_hook("ClearURLs, Unindent and SendTimestamps", &function, 1); }

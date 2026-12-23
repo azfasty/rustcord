@@ -88,11 +88,12 @@ static char *fake_global(void *context) { return context; }
 static void fake_conversation_menu(Vec *out, void *items, size_t count, const uint64_t *view, void *context, void *(**list)(void *)) {
     *out = (Vec){0};
     fake_grow(out);
-    out->len = 1;
+    out->len = 2;
+    for (int i = 0; i < 2; i++) *(Text *)(out->items + i * ITEM_SIZE + 0x20) = (Text){0x18, i ? "Mute" : "Mark As Read", 4};
     if (!count) return;
     Vec submenu;
     conversation_menu(&submenu, items, count - 1, view, context, list);
-    assert(submenu.len == 1);
+    assert(submenu.len == 2);
     free(submenu.items);
 }
 static void fake_notify(void *handle, const uint64_t *event) { (void)handle; assert(event[0] == 9 && event[1] == 5); }
@@ -186,9 +187,6 @@ int main(void) {
     text.len = 1;
     assert(rustcord_runs((unsigned char *)&text, runs, 2).runs == runs);
 
-    unlink(path);
-    for (int i = 0; i < 3; i++) *strrchr(path, '/') = 0, rmdir(path);
-
     // Buttons and images: hide, show, clear.
     ORIGINAL(LOCK) = fake_lock;
     ORIGINAL(LOOKUP) = fake_lookup;
@@ -210,13 +208,14 @@ int main(void) {
     Vec menu;
     char global[0x28] = {0};
     message_menu(&menu, (uint64_t[20]){[18] = 5, [19] = 83886080}, NULL, global, NULL, NULL, 2.5f);
-    assert(menu.len == 2 && !strcmp(label(&menu, 0), "Hide log") && !strcmp(label(&menu, 1), "Clear log"));
+    assert(menu.len == 2 && !strcmp(label(&menu, 0), "Toggle Deleted Highlight") && !strcmp(label(&menu, 1), "Clear Message History"));
+    assert(*(uint16_t *)(menu.items + 0x20 + 0x1d8) == EYE && *(uint16_t *)(menu.items + ITEM_SIZE + 0x20 + 0x1d8) == CLOCK);
     free(menu.items);
     message_menu(&menu, (uint64_t[20]){[19] = 1}, NULL, global, NULL, NULL, 2.5f);
     assert(!menu.len);
     void *(*list[5])(void *) = {[4] = (void *(*)(void *))fake_global};
     conversation_menu(&menu, NULL, 1, (uint64_t[57]){[56] = 5}, global, list);
-    assert(menu.len == 2 && !strcmp(label(&menu, 1), "Clear all logs in this channel"));
+    assert(menu.len == 3 && !strcmp(label(&menu, 0), "Mark As Read") && !strcmp(label(&menu, 1), "Clear Message Log") && !strcmp(label(&menu, 2), "Mute"));
     free(menu.items);
 
     on_click((size_t[]){TOGGLE, 83886080});
@@ -232,6 +231,17 @@ int main(void) {
     on_click((size_t[]){CLEAR, 83886080});
     assert(calls == before);
 
+    // Without the highlight, old versions stay.
+    parse("{\"id\":\"88080384\",\"content\":\"one\"," OTHER "}");
+    send(3, "{\"id\":\"88080384\",\"channel_id\":\"5\",\"content\":\"two\",\"edited_timestamp\":\"t\"," OTHER "}");
+    message_menu(&menu, (uint64_t[20]){[18] = 5, [19] = 88080384}, NULL, global, NULL, NULL, 2.5f);
+    assert(menu.len == 1 && !strcmp(label(&menu, 0), "Clear Message History"));
+    free(menu.items);
+    send(1, "{\"id\":\"88080384\",\"channel_id\":\"5\"}");
+    expect("\"content\":\"one " G "(edited)" G "\\ntwo " R "\"}");
+    on_click((size_t[]){TOGGLE, 88080384});
+    expect("\"content\":\"one " G "(edited)" G "\\ntwo\"}");
+
     // Turned off, events reach Phoenix as they are.
     rustcord_enabled[MESSAGE_LOGGER] = 0;
     on_delete_bulk = fake;
@@ -243,5 +253,8 @@ int main(void) {
         assert(!strcmp(last, expected));
     }
 
-    puts("TEST_C_OK");
+    unlink(path);
+    for (int i = 0; i < 3; i++) *strrchr(path, '/') = 0, rmdir(path);
+
+    puts("TEST_MESSAGE_LOGGER_OK");
 }

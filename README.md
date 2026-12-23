@@ -3,7 +3,7 @@
 Plugins for the new Discord on Linux, the native client written in Rust. RustCord loads into the official client when it starts: there is no separate client, and Discord's files do not change.
 
 > [!IMPORTANT]
-> Made for Discord **2.0.101989**, Linux x64. Discord updates can break plugins. You then get a notification that lists the ones that do not work.
+> Made for Discord **2.0.101989** and **2.0.102170**, Linux x64. Discord updates can break plugins. You then get a notification that lists the ones that do not work.
 
 ## Install
 
@@ -19,9 +19,35 @@ Quit Discord, then start it from the app menu. To update RustCord, run `git pull
 
 When Discord restarts itself after an update, RustCord is not loaded. Quit it and start it from the app menu again.
 
-## Plugins
+## Settings
 
-Turn them on or off in Discord's settings, on the Plugins page.
+Discord's settings get a RustCord section with two pages.
+
+**RustCord** has buttons to edit your QuickCSS, open the settings folder and restart Discord, and two switches, both on:
+
+| Setting | What it does |
+| ------- | ------------ |
+| Enable Custom CSS | Applies the colors of your QuickCSS |
+| Block Discord Analytics | Stops the tracking events, the metrics and the crash reports |
+
+**Plugins** has a switch for each plugin. Your choices and your QuickCSS are in `~/.config/rustcord`.
+
+### QuickCSS
+
+This Discord is not a web page, so it has no real CSS. Its themes give colors the same names as the website though, and RustCord can change those:
+
+```css
+:root {
+    --background-base-lowest: #11111b;
+    --background-base-low: rgb(30, 30, 46);
+    --text-default: hsl(226, 64%, 88%);
+    --text-strong: var(--text-default);
+}
+```
+
+Only `--name: color;` lines work, with `#hex`, `rgb()`, `hsl()` and `var()`. Selectors are ignored. Restart Discord to see a change.
+
+## Plugins
 
 | Plugin | Default | What it does |
 | ------ | ------- | ------------ |
@@ -31,18 +57,20 @@ Turn them on or off in Discord's settings, on the Plugins page.
 | ClearURLs | off | Removes trackers from the links you send |
 | AnonymiseFileNames | off | Gives random names to the files you send |
 | Unindent | off | Removes the extra indentation of the code blocks you send |
+| SendTimestamps | off | Turns a time in backticks, such as `14:30`, into one that everyone sees in their own time zone |
 
 ### MessageLogger
 
 - Deleted messages stay in red, with their images in gray.
 - Old versions of an edited message are shown above it, in gray.
-- Right-click a message to hide or clear its log, or a channel to clear all its logs.
+- Right-click a message for Toggle Deleted Highlight and Clear Message History.
+- Right-click a channel or a conversation for Clear Message Log, which clears all its logs.
 
 Logs are lost when Discord closes. Edits of your own messages and of bots are not logged.
 
 ### Good to know
 
-- ClearURLs does not change the messages you edit.
+- ClearURLs, Unindent and SendTimestamps do not change the messages you edit.
 - AnonymiseFileNames hides the name from other people, not from Discord.
 
 ## How it works
