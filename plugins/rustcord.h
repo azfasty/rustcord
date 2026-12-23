@@ -2,13 +2,14 @@
 #include <stddef.h>
 
 // The first two are on the RustCord page of the settings, the others on the Plugins page.
-enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLUGINS };
+enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
 
 // One of Discord's functions. The code is how it starts, where ?? is any byte: addresses change with
 // each version. A hook gets the calls made through pointers. If there are direct calls too, moved is
-// how many of its first bytes can run elsewhere, at least 14, and the code itself is changed.
+// how many of its first bytes can run elsewhere, at least 14, and the code itself is changed. A list
+// has the same code several times when Discord does too, and gets them in their order.
 typedef struct { const char *name, *code; void *hook; int moved; void *original; } Function;
 
 // Tells the user that a plugin does not find something in this version of Discord.
@@ -19,7 +20,8 @@ int rustcord_find(const char *plugin, Function *functions, int count);
 void rustcord_replace(Function *functions, int count);
 // Both, unless a function is missing.
 void rustcord_hook(const char *plugin, Function *functions, int count);
-// What a function calls at an offset, for functions that look like others. Its code must cover the call.
+// What a function calls or points to at an offset, for functions that look like others. Its code must
+// cover the instruction.
 void *rustcord_called(const Function *function, size_t offset);
 // Finds bytes in Discord's data, after a previous result if there is one.
 void *rustcord_search(const void *previous, const void *bytes, size_t len);
@@ -43,4 +45,5 @@ void rustcord_start_silent_typing(void);
 void rustcord_start_no_reply_mention(void);
 void rustcord_start_clear_urls(void);
 void rustcord_start_anonymise_file_names(void);
+void rustcord_start_platform_viewer(void);
 #pragma GCC visibility pop

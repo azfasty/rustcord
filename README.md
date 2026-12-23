@@ -97,6 +97,7 @@ RustCord downloads this list from GitHub when Discord starts, and again at most 
 | AnonymiseFileNames | off | Gives random names to the files you send |
 | Unindent | off | Removes the extra indentation of the code blocks you send |
 | SendTimestamps | off | Turns a time in backticks, such as `14:30`, into one that everyone sees in their own time zone |
+| PlatformViewer | on | Shows next to names if people are on a computer, a phone, a browser, a console or a VR headset. The color of each icon is their status there |
 
 ### MessageLogger
 

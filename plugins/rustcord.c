@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include "rustcord.h"
 
-typedef struct { unsigned char bytes[256], known[256]; int len, matches; } Code;
+typedef struct { unsigned char bytes[256], known[256]; int len, matches, copy, copies; } Code;
 typedef struct { Function *functions; Code *codes; int count; } Request;
 
 static char broken[256]; // The plugins that miss a function.
@@ -51,8 +51,7 @@ static int find(struct dl_phdr_info *info, size_t size, void *data) {
         for (int n = 0; n < request->count; n++) {
             Code *code = &request->codes[n];
             if (end - at < code->len || !is_code(at, code)) continue;
-            code->matches++;
-            request->functions[n].original = (void *)at;
+            if (code->matches++ == code->copy) request->functions[n].original = (void *)at;
         }
     }
     return 1; // The first object is the main program.
@@ -66,10 +65,13 @@ void rustcord_missing(const char *plugin, const char *name) {
 int rustcord_find(const char *plugin, Function *functions, int count) {
     Code codes[count];
     int missing = 0;
-    for (int n = 0; n < count; n++) codes[n] = parse(functions[n].code), functions[n].original = NULL;
+    for (int n = 0; n < count; n++) {
+        codes[n] = parse(functions[n].code), functions[n].original = NULL;
+        for (int i = 0; i < count; i++) if (!strcmp(functions[i].code, functions[n].code)) codes[n].copies++, codes[n].copy += i < n;
+    }
     dl_iterate_phdr(find, &(Request){functions, codes, count});
     for (int n = 0; n < count; n++) {
-        if (codes[n].matches == 1) continue;
+        if (codes[n].matches == codes[n].copies) continue;
         functions[n].original = NULL; // Calling the wrong one would crash.
         rustcord_missing(plugin, functions[n].name);
         missing++;
@@ -126,9 +128,12 @@ void rustcord_hook(const char *plugin, Function *functions, int count) {
 void *rustcord_called(const Function *function, size_t offset) {
     const unsigned char *at = (const unsigned char *)function->original + offset;
     int32_t distance;
-    if (!function->original || at[0] != 0xff || at[1] != 0x15) return NULL; // Not a call through a pointer.
-    memcpy(&distance, at + 2, sizeof distance);
-    return *(void *const *)(at + 6 + distance);
+    if (!function->original) return NULL;
+    int points = at[0] == 0x48 && at[1] == 0x8d && at[2] == 0x3d; // An address given to a function.
+    if (!points && (at[0] != 0xff || (at[1] != 0x15 && at[1] != 0x25))) return NULL; // Not a call through a pointer.
+    at += points ? 7 : 6;
+    memcpy(&distance, at - 4, sizeof distance);
+    return points ? (void *)(at + distance) : *(void *const *)(at + distance);
 }
 
 typedef struct { const char *previous; const void *bytes; size_t len; char *found; } Search;
@@ -187,6 +192,7 @@ __attribute__((constructor)) static void start(void) {
     rustcord_start_no_reply_mention();
     rustcord_start_clear_urls();
     rustcord_start_anonymise_file_names();
+    rustcord_start_platform_viewer();
     if (!*broken) { fputs("RustCord: ready\n", stderr); return; }
     snprintf(text, sizeof text, "Discord changed. These do not fully work until RustCord is updated: %s.", broken);
     rustcord_run("notify-send -a RustCord RustCord \"$0\" &", text);

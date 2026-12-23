@@ -11,16 +11,18 @@ void rustcord_start_silent_typing(void) {}
 void rustcord_start_no_reply_mention(void) {}
 void rustcord_start_clear_urls(void) {}
 void rustcord_start_anonymise_file_names(void) {}
+void rustcord_start_platform_viewer(void) {}
 
 // Functions to find: each adds a number to its argument.
 #define ADD(name, n) \
     ".globl " name "\n.type " name ", @function\n" name ":\n.cfi_startproc\n" \
     "push %rbx\n.byte 0x48, 0x81, 0xec\n.long 0x90\nlea " #n "(%rdi), %rax\nadd $0x90, %rsp\npop %rbx\nret\n.cfi_endproc\n"
 __asm__(".text\n" ADD("one", 0x11) ADD("two", 0x22) ADD("twin", 0x33) ADD("other_twin", 0x33));
-size_t one(size_t), two(size_t), twin(size_t);
-// A function that calls another through a pointer.
+size_t one(size_t), two(size_t), twin(size_t), other_twin(size_t);
+// A function that calls another through a pointer, gives it an address, then ends in it.
 void caller(void);
-__asm__(".text\n.globl caller\n.type caller, @function\ncaller:\nnop\ncall *callee(%rip)\nret\n.data\ncallee: .quad twin\n.text\n");
+extern void *callee;
+__asm__(".text\n.globl caller\n.type caller, @function\ncaller:\nnop\ncall *callee(%rip)\nlea callee(%rip), %rdi\njmp *callee(%rip)\n.data\n.globl callee\ncallee: .quad twin\n.text\n");
 
 static size_t hook_one(size_t), hook_two(size_t);
 static const Function list[] = {
@@ -41,6 +43,11 @@ int main(void) {
     rustcord_hook("Twins", twins, 3);
     assert(!strcmp(broken, "Twins") && pointer(1) == 0x12);
 
+    // Copies are found if all of them are in the list.
+    Function copies_of_twin[] = {twins[1], functions[0], twins[1]};
+    assert(!rustcord_find("Copies", copies_of_twin, 3) && copies_of_twin[0].original != copies_of_twin[2].original);
+    for (int i = 0; i < 3; i += 2) assert(copies_of_twin[i].original == (void *)twin || copies_of_twin[i].original == (void *)other_twin);
+
     // Pointers, then code.
     rustcord_hook("Both", functions, 2);
     assert(!strcmp(broken, "Twins"));
@@ -48,6 +55,7 @@ int main(void) {
     assert(two(1) == 0x23 + 2000);
 
     Function with_call = {.original = (void *)caller};
+    assert(rustcord_called(&with_call, 7) == &callee && rustcord_called(&with_call, 14) == (void *)twin);
     assert(rustcord_called(&with_call, 1) == (void *)twin && !rustcord_called(&with_call, 0) && !rustcord_called(&(Function){0}, 1));
 
     // Bytes that the data has twice. They are made here, or the text to search would be a third.

@@ -20,8 +20,9 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [ANONYMISE_FILE_NAMES] = {"rustcord-anonymise-file-names", "AnonymiseFileNames", "Replaces the names of the files you send with random letters. Discord itself still sees the real name."},
     [UNINDENT] = {"rustcord-unindent", "Unindent", "Removes the extra indentation of the code blocks you send."},
     [SEND_TIMESTAMPS] = {"rustcord-send-timestamps", "SendTimestamps", "Turns a time in backticks, such as `14:30`, into one that everyone sees in their own time zone."},
+    [PLATFORM_VIEWER] = {"rustcord-platform-viewer", "PlatformViewer", "Shows next to names if people are on a computer, a phone, a browser, a console or a VR headset."},
 };
-int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1};
+int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1};
 
 enum { EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, VIEW_SOURCE, ACTIONS };
 static const struct { const char *id, *name, *description, *button; } actions[ACTIONS] = {
