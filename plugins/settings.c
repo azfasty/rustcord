@@ -24,8 +24,9 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [RELATIONSHIP_NOTIFIER] = {"rustcord-relationship-notifier", "RelationshipNotifier", "Tells you when a friend removes you, or when you are removed from a server or a group."},
     [CALL_TIMER] = {"rustcord-call-timer", "CallTimer", "Shows for how long you have been in a voice channel or a call."},
     [READ_ALL_NOTIFICATIONS] = {"rustcord-read-all-notifications", "ReadAllNotifications", "Adds a button at the top of Discord that marks all your servers as read."},
+    [NO_F1] = {"rustcord-no-f1", "NoF1", "F1 no longer opens the help center in your browser."},
 };
-int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1};
+int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1, [NO_F1] = 1};
 
 enum { EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, VIEW_SOURCE, ACTIONS };
 static const struct { const char *id, *name, *description, *button; } actions[ACTIONS] = {

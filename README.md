@@ -101,6 +101,7 @@ RustCord downloads this list from GitHub when Discord starts, and again at most 
 | RelationshipNotifier | on | Sends a notification when a friend removes you, or when you are removed from a server or a group. If Discord was closed, it tells you when it starts |
 | CallTimer | on | Shows for how long you have been in a voice channel or a call, next to "Voice Connected" |
 | ReadAllNotifications | on | Adds a button at the top of Discord, next to the inbox, that marks all your servers as read |
+| NoF1 | on | F1 no longer opens the help center in your browser. The `?` button at the top still does |
 
 ### MessageLogger
 

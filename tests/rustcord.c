@@ -16,6 +16,7 @@ void rustcord_start_platform_viewer(void) {}
 void rustcord_start_relationship_notifier(void) {}
 void rustcord_start_call_timer(void) {}
 void rustcord_start_read_all_notifications(void) {}
+void rustcord_start_no_f1(void) {}
 
 // Functions to find: each adds a number to its argument.
 #define ADD(name, n) \
