@@ -264,6 +264,15 @@ static void ready(Span json) {
     save();
 }
 
+uint64_t *rustcord_servers(size_t *count) {
+    pthread_mutex_lock(&lock);
+    uint64_t *ids = known.count ? malloc(known.count * sizeof *ids) : NULL;
+    *count = 0;
+    for (Known *one = known.at; ids && one < known.at + known.count; one++) if (one->kind == SERVER) ids[(*count)++] = one->id;
+    pthread_mutex_unlock(&lock);
+    return ids;
+}
+
 static void *read_ready(void *out, Source *source) {
     pthread_mutex_lock(&lock);
     ready(source->json);
@@ -340,8 +349,9 @@ static void *on_event(void *out, void *state, Event *event, void *extra) {
 }
 
 void rustcord_start_relationship_notifier(void) {
-    if (rustcord_find("RelationshipNotifier", functions, 2)) return;
+    static const char plugins[] = "RelationshipNotifier, CallTimer and ReadAllNotifications"; // The others need the account and the servers.
+    if (rustcord_find(plugins, functions, 2)) return;
     for (size_t i = 0; i < EVENTS; i++)
-        if (!(events[i].original = rustcord_on(events[i].name, on_event))) { rustcord_missing("RelationshipNotifier", events[i].name); return; }
+        if (!(events[i].original = rustcord_on(events[i].name, on_event))) { rustcord_missing(plugins, events[i].name); return; }
     rustcord_replace(functions, 2);
 }

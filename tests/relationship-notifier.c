@@ -94,6 +94,8 @@ static void check_text(const char *json, const char *expected) {
 #define ALL_FILE "f 11 Alice (alice1)\nf 12 bob\nr 13 Carol\ns 21 One\ns 22 Two\ng 31 Team\ng 32 Alice, bob\n"
 
 int main(void) {
+    size_t none = 1;
+    assert(!rustcord_servers(&none) && !none);
     assert(mkdtemp(folder));
     functions[0].original = fake_read, functions[1].original = fake_send;
     rustcord_start_relationship_notifier();
@@ -181,6 +183,11 @@ int main(void) {
     for (size_t i = 0; i < 2 * EVENTS; i++) if (strcmp(events[i % EVENTS].name + strlen(events[i % EVENTS].name) - 6, "REMOVE") && !strstr(events[i % EVENTS].name, "DELETE")) event(events[i % EVENTS].name, odd[i % 5]);
     expect("");
     assert(known.count == 6); // Alice had no type, so she is not a friend anymore.
+    size_t count;
+    uint64_t *servers = rustcord_servers(&count);
+    assert(servers && count && count < known.count && rustcord_account == 1);
+    for (size_t i = 0; i < count; i++) assert(find(&known, servers[i])->kind == SERVER);
+    free(servers);
 
     // Off: nothing is told or kept.
     rustcord_enabled[RELATIONSHIP_NOTIFIER] = 0;

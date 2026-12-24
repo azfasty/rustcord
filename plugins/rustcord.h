@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 // The first two are on the RustCord page of the settings, the others on the Plugins page.
-enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, PLUGINS };
+enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, READ_ALL_NOTIFICATIONS, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
 extern uint64_t rustcord_account; // The id of the user, or 0 until Discord connects.
@@ -45,6 +45,8 @@ void rustcord_notify(const char *text);
 void rustcord_refresh_badges(void);
 // The names of a group of supporters, from the same list, or NULL. To be freed.
 char *rustcord_supporters(const char *group);
+// The ids of the servers you are in, or NULL. To be freed.
+uint64_t *rustcord_servers(size_t *count);
 
 void rustcord_start_settings(void);
 void rustcord_start_custom_css(void);
@@ -58,4 +60,5 @@ void rustcord_start_anonymise_file_names(void);
 void rustcord_start_platform_viewer(void);
 void rustcord_start_relationship_notifier(void);
 void rustcord_start_call_timer(void);
+void rustcord_start_read_all_notifications(void);
 #pragma GCC visibility pop

@@ -1,0 +1,63 @@
+#include "../plugins/read-all-notifications.c"
+#include <assert.h>
+
+int rustcord_enabled[PLUGINS] = {[READ_ALL_NOTIFICATIONS] = 1};
+static int not_found, wrong, missing, replaced;
+int rustcord_find(const char *plugin, Function *list, int count) { (void)plugin; assert(list == functions && count == FUNCTIONS); return not_found; }
+void rustcord_missing(const char *plugin, const char *name) { (void)name; assert(!strcmp(plugin, "ReadAllNotifications")); missing++; }
+void rustcord_replace(Function *list, int count) { assert(list == functions && count == FUNCTIONS); replaced++; }
+
+static int window, app, built, added, helped, marked;
+static char state[0x40];
+static size_t joined = 3;
+uint64_t *rustcord_servers(size_t *count) {
+    uint64_t *ids = joined ? malloc(joined * sizeof *ids) : NULL;
+    for (size_t i = 0; i < joined; i++) ids[i] = 100 + i;
+    *count = joined;
+    return ids;
+}
+
+static void fake_new(IconButton *out, const char *name, size_t len, int icon, Text *label, uint32_t is_some, uint32_t color, void *a) {
+    assert(len == strlen(name) && icon == MARK_AS_READ && label->tag == 0x18 && label->len == strlen(label->at) && is_some == 1 && color == 0xff00ff && a == &app);
+    memset(out, 0, sizeof *out), built++;
+}
+static const void *click;
+static void (*const *click_functions)(const void *, const void *, void *, void *);
+static void fake_add(Node *out, void *bar, IconButton *button) {
+    assert(*(uint64_t *)bar == 7 && ((Click *)button->click)->strong == 1 << 30);
+    click = button->click, click_functions = button->click_functions;
+    *out = (Node){{8}}, added++;
+}
+static uint64_t shown;
+static void *fake_help(void *out, void *bar, const Help *help) { assert(help->app); shown = *(uint64_t *)bar, helped++; return out; }
+static void *fake_state(void *w, void *a) { assert(w == &window && a == &app); return state; }
+static Handle fake_handle(void *s) { assert(s == state); return (Handle){11, 12}; }
+static int fake_mark(void *client, Handle handle, uint64_t folder, const uint64_t *servers, size_t count, const char *action, size_t len, void *a) {
+    assert(client == state + 0x20 && handle.at == 11 && handle.functions == 12 && !folder && count == 3 && servers[0] == 100 && servers[2] == 102);
+    assert(len == 16 && !memcmp(action, "mark-folder-read", len) && a == &app);
+    return marked++;
+}
+void *rustcord_called(const Function *function, size_t offset) {
+    assert(function == &functions[HELP]);
+    return offset == 0x194 ? wrong == 1 ? NULL : fake_add : wrong == 2 ? NULL : (void *)fake_new;
+}
+
+int main(void) {
+    not_found = 1, rustcord_start_read_all_notifications(), assert(!replaced && !missing);
+    not_found = 0;
+    functions[HELP].original = fake_help, functions[NEW_BUTTON].original = fake_new, functions[MARK_FOLDER].original = fake_mark;
+    functions[WINDOW_STATE].original = fake_state, functions[HANDLE].original = fake_handle;
+    for (wrong = 1; wrong <= 2; wrong++) rustcord_start_read_all_notifications(), assert(!replaced && missing == wrong);
+    wrong = 0, rustcord_start_read_all_notifications(), assert(replaced == 1 && missing == 2);
+
+    // The button goes before Discord's own.
+    Node bar = {{7}}, out;
+    void *program = &app;
+    unsigned char is_visible = 1;
+    Help help = {&is_visible, &(Color){1, 0xff00ff}, &program};
+    assert(add_help(&out, &bar, &help) == &out && built == 1 && added == 1 && helped == 1 && shown == 8);
+    for (int i = 3; i < 6; i++) click_functions[i](click, NULL, &window, &app), assert(marked == i - 2);
+    joined = 0, click_functions[3](click, NULL, &window, &app), assert(marked == 3);
+    rustcord_enabled[READ_ALL_NOTIFICATIONS] = 0;
+    assert(add_help(&out, &bar, &help) == &out && built == 1 && added == 1 && helped == 2 && shown == 7);
+}

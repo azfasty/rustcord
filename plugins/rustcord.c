@@ -258,6 +258,7 @@ __attribute__((constructor)) static void start(void) {
     rustcord_start_platform_viewer();
     rustcord_start_relationship_notifier();
     rustcord_start_call_timer();
+    rustcord_start_read_all_notifications();
     if (!*broken) { fputs("RustCord: ready\n", stderr); return; }
     snprintf(text, sizeof text, "Discord changed. These do not fully work until RustCord is updated: %s.", broken);
     rustcord_notify(text);

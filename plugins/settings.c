@@ -23,8 +23,9 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [PLATFORM_VIEWER] = {"rustcord-platform-viewer", "PlatformViewer", "Shows next to names if people are on a computer, a phone, a browser, a console or a VR headset."},
     [RELATIONSHIP_NOTIFIER] = {"rustcord-relationship-notifier", "RelationshipNotifier", "Tells you when a friend removes you, or when you are removed from a server or a group."},
     [CALL_TIMER] = {"rustcord-call-timer", "CallTimer", "Shows for how long you have been in a voice channel or a call."},
+    [READ_ALL_NOTIFICATIONS] = {"rustcord-read-all-notifications", "ReadAllNotifications", "Adds a button at the top of Discord that marks all your servers as read."},
 };
-int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1};
+int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1};
 
 enum { EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, VIEW_SOURCE, ACTIONS };
 static const struct { const char *id, *name, *description, *button; } actions[ACTIONS] = {
