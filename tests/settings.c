@@ -22,9 +22,14 @@ void *rustcord_search(const void *previous, const void *bytes, size_t len) {
 }
 void rustcord_write(void *at, const void *bytes, size_t len) { memcpy(at, bytes, len); }
 void rustcord_path(char path[4096], const char *name) { snprintf(path, 4096, "%s/rustcord/%s", dir, name); }
-void rustcord_run(const char *command, const char *argument) { snprintf(ran, sizeof ran, "%s|%s", command, argument); }
+int rustcord_run(const char *command, const char *argument) { return snprintf(ran, sizeof ran, "%s|%s", command, argument), 0; }
 
-static int refreshes;
+static int refreshes, checks, restarts;
+void rustcord_check_for_updates(void) { checks++; }
+void rustcord_restart(void) { restarts++; }
+const char *rustcord_update_text(void) { return "Updated"; }
+int rustcord_is_updated(void) { return 1; }
+int64_t rustcord_count_seconds(const char *id, int64_t since, void *window, void *app) { (void)id, (void)since, (void)window, (void)app; return 0; }
 void rustcord_refresh_badges(void) { refreshes++; }
 static const char *supporters[2];
 char *rustcord_supporters(const char *group) { const char *names = supporters[!strcmp(group, "top supporters")]; return names ? strdup(names) : NULL; }
@@ -44,6 +49,7 @@ static void expect_supporters(const char *top, const char *all, const char *expe
 
 static int redrawn;
 static void fake_redraw(void *app, uint32_t index, uint32_t version) { assert(!app && index == 4 && version == 5); redrawn++; }
+static void fake_redraw_once(void *app, uint32_t index, uint32_t version) { (void)app, (void)index, (void)version; }
 static void *fake_title(void *out, int page) { (void)page; return out; }
 static int fake_visible(int page, size_t flags) { (void)flags; return 0xffffff00 | (page == 2); }
 static void *fake_draw(void *out, void *view, void *window, const uint64_t *context) { (void)view, (void)window, (void)context; return out; }
@@ -70,8 +76,34 @@ int main(void) {
     FILE *file = fopen(old, "w");
     fputs("Unindent=1\nMessageLogger=0\nUnknown=1\nbroken\n", file);
     fclose(file);
-    load();
+    rustcord_load_settings();
     assert(access(old, F_OK) && rustcord_enabled[UNINDENT] && !rustcord_enabled[MESSAGE_LOGGER] && rustcord_enabled[BLOCK_ANALYTICS]);
+
+    // Plugins that are not in the file are new, and stay so until they are shown or changed.
+    char *news = rustcord_news();
+    assert(news && strstr(news, "\nNoF1 {added}\n===") && strstr(news, "SilentTyping") && !strstr(news, "Unindent") && !strstr(news, "Custom CSS"));
+    assert(strstr(strstr(news, "ClearURLs"), "off until") && !strstr(strstr(news, "PlatformViewer"), "off until"));
+    free(news);
+    functions[REDRAW].original = fake_redraw_once;
+    on_switch((size_t[]){NO_F1}, 0, NULL, NULL);
+    for (int i = 0; i < 2; i++) {
+        news = rustcord_news();
+        assert(news && !strstr(news, "NoF1") && strstr(news, "SilentTyping"));
+        free(news);
+        rustcord_load_settings();
+    }
+    rustcord_news_seen();
+    assert(!rustcord_news());
+    rustcord_load_settings();
+    assert(!rustcord_news() && !rustcord_enabled[NO_F1] && rustcord_enabled[UNINDENT]);
+    // Without a file, it is the first start: nothing is new.
+    rustcord_path(path, "settings.conf");
+    unlink(path);
+    rustcord_load_settings();
+    assert(!access(path, F_OK) && !rustcord_news());
+    rustcord_load_settings();
+    assert(!rustcord_news());
+    functions[REDRAW].original = fake_redraw;
 
     // A switch turns its plugin off, then on, and the choice is kept.
     for (int n = 0; n < PLUGINS; n++) rustcord_enabled[n] = 1;
@@ -80,10 +112,10 @@ int main(void) {
     on_switch(&plugin, 0, NULL, NULL);
     assert(redrawn == 1 && !rustcord_enabled[SILENT_TYPING] && rustcord_enabled[MESSAGE_LOGGER]);
     rustcord_enabled[SILENT_TYPING] = 1;
-    load();
+    rustcord_load_settings();
     assert(!rustcord_enabled[SILENT_TYPING] && rustcord_enabled[MESSAGE_LOGGER]);
     on_switch(&plugin, 1, NULL, NULL);
-    load();
+    rustcord_load_settings();
     assert(rustcord_enabled[SILENT_TYPING]);
 
     // Editing the QuickCSS never replaces it.
@@ -101,6 +133,10 @@ int main(void) {
 
     on_button((size_t[]){REFRESH_BADGES}, NULL, NULL, NULL);
     assert(refreshes == 1);
+    on_button((size_t[]){UPDATE}, NULL, NULL, NULL);
+    assert(checks == 1 && redrawn == 3 && !restarts);
+    on_button((size_t[]){RESTART}, NULL, NULL, NULL);
+    assert(checks == 1 && restarts == 1);
 
     section_to_element = fake_section;
     functions[ADD_ELEMENT].original = fake_add;

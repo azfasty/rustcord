@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include "json.h"
 #include "rustcord.h"
@@ -39,7 +40,6 @@ static Function functions[FUNCTIONS] = {
 static Function text = {"text of the status", NULL, status_text, 0, NULL};
 static void *(*window_state)(void *window, void *app);
 static void (*drop_text)(String *text);
-// The seconds since a time in milliseconds. What calls it is drawn again at each new second.
 static Seconds (*count_seconds)(void *window_state, const ElementId *id, int64_t start, int is_paused, void *window, void *app);
 static EventHandler voice_changed;
 
@@ -62,13 +62,15 @@ static void *on_voice(void *out, void *state, Event *event, void *extra) {
     return voice_changed(out, state, event, extra);
 }
 
+int64_t rustcord_count_seconds(const char *id, int64_t since, void *window, void *app) {
+    if (!window_state || !count_seconds) return 0;
+    Seconds passed = count_seconds(window_state(window, app), &(ElementId){.kind = NAME, .text_kind = STATIC, .text = id, .len = strlen(id)}, since, 0, window, app);
+    return passed.is_some & 1 ? passed.value : 0;
+}
+
 static void *draw_panel(void *out, void *state, unsigned char a, unsigned char b, void *window, void *app) {
-    static const char name[] = "rustcord-call-timer";
     int64_t since = start;
-    if (since && rustcord_enabled[CALL_TIMER]) {
-        Seconds passed = count_seconds(window_state(window, app), &(ElementId){.kind = NAME, .text_kind = STATIC, .text = name, .len = sizeof name - 1}, since, 0, window, app);
-        seconds = passed.is_some & 1 ? passed.value : 0;
-    }
+    if (since && rustcord_enabled[CALL_TIMER]) seconds = rustcord_count_seconds("rustcord-call-timer", since, window, app);
     void *result = ((void *(*)(void *, void *, unsigned char, unsigned char, void *, void *))functions[PANEL].original)(out, state, a, b, window, app);
     seconds = -1;
     return result;

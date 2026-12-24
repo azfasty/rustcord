@@ -2,8 +2,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// The first two are on the RustCord page of the settings, the others on the Plugins page.
-enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, READ_ALL_NOTIFICATIONS, NO_F1, PLUGINS };
+// The first three are on the RustCord page of the settings, the others on the Plugins page.
+enum { CUSTOM_CSS, BLOCK_ANALYTICS, AUTOMATIC_UPDATES, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, READ_ALL_NOTIFICATIONS, NO_F1, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
 
@@ -46,10 +46,23 @@ static inline uint64_t rustcord_user(const void *state) { return ((const uint64_
 
 // The path of a file of ~/.config/rustcord.
 void rustcord_path(char path[4096], const char *name);
-// Runs a shell command, where $0 is the argument.
-void rustcord_run(const char *command, const char *argument);
+// Runs a shell command, where $0 is the argument, and returns its status, or -1.
+int rustcord_run(const char *command, const char *argument);
 // Shows a notification of the desktop.
 void rustcord_notify(const char *text);
+// The seconds since a time in milliseconds. Discord draws the view that asks again at each new second.
+int64_t rustcord_count_seconds(const char *id, int64_t since, void *window, void *app);
+// Quits Discord and opens it again.
+void rustcord_restart(void);
+// Installs a new version of RustCord if there is one, in the background. Once that is done, restarts Discord.
+void rustcord_check_for_updates(void);
+// What the last check found, and if there is a new version that waits for a restart.
+const char *rustcord_update_text(void);
+int rustcord_is_updated(void);
+// The plugins that were added since the last start, as text for Discord's window of news, or NULL. To be freed.
+char *rustcord_news(void);
+// Does not show them again.
+void rustcord_news_seen(void);
 // Downloads the list of badges again, in the background.
 void rustcord_refresh_badges(void);
 // The names of a group of supporters, from the same list, or NULL. To be freed.
@@ -57,7 +70,11 @@ char *rustcord_supporters(const char *group);
 // The ids of the servers a user of this computer is in, or NULL. To be freed.
 uint64_t *rustcord_servers(uint64_t user, size_t *count);
 
+void rustcord_load_settings(void);
+void rustcord_update_at_start(char **arguments);
 void rustcord_start_settings(void);
+void rustcord_start_updates(void);
+void rustcord_start_whats_new(void);
 void rustcord_start_custom_css(void);
 void rustcord_start_block_analytics(void);
 void rustcord_start_badges(void);

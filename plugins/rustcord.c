@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include <link.h>
 #include <pthread.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -258,10 +259,11 @@ void rustcord_path(char path[4096], const char *name) {
     else snprintf(path, 4096, "%s/.config/rustcord/%s", home ? home : "", name);
 }
 
-void rustcord_run(const char *command, const char *argument) {
+int rustcord_run(const char *command, const char *argument) {
     char *const arguments[] = {"sh", "-c", (char *)command, (char *)argument, NULL};
     pid_t pid;
-    if (!posix_spawnp(&pid, "sh", NULL, NULL, arguments, environ)) waitpid(pid, NULL, 0);
+    int status;
+    return !posix_spawnp(&pid, "sh", NULL, NULL, arguments, environ) && waitpid(pid, &status, 0) == pid && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
 void rustcord_notify(const char *text) {
@@ -281,6 +283,11 @@ void rustcord_notify(const char *text) {
 // Discord opens itself again after Ctrl+R or an update. It needs RustCord again then, but the other programs that it opens do not.
 static char *preload; // What to add to the environment.
 static char starting[4096]; // A file with one byte for each start that ended in a crash.
+
+void rustcord_restart(void) {
+    rustcord_run("(while kill -0 $PPID; do sleep 0.1; done; exec env \"$0\" discord) > /dev/null 2>&1 &", preload);
+    kill(getpid(), SIGTERM);
+}
 
 static int is_discord(const char *file, char *const *arguments) {
     const char *name = strrchr(file, '/');
@@ -338,10 +345,14 @@ __attribute__((constructor)) static void start(int argc, char **argv) {
     const char *name = strrchr(path, '/'), *libraries = getenv("LD_PRELOAD");
     if (!name || strcmp(name, "/discord-phoenix") || (argc > 1 && !strcmp(argv[1], "--phoenix-linux-relaunch"))) return;
     if (libraries && asprintf(&preload, "LD_PRELOAD=%s", libraries) > 0) rustcord_replace(calls, 2);
+    rustcord_load_settings();
+    rustcord_update_at_start(argv); // Before anything that could crash.
     int safe = is_safe();
     if (safe) rustcord_start_settings();
     unsetenv("LD_PRELOAD");
-    if (!safe) { rustcord_notify("Discord crashed twice just after it started, so RustCord is off this time. If this happens again, update RustCord."); return; }
+    if (!safe) { rustcord_notify("Discord crashed twice just after it started, so RustCord is off this time. If this happens again, update RustCord."), rustcord_start_updates(); return; }
+    rustcord_start_updates();
+    rustcord_start_whats_new();
     rustcord_start_custom_css();
     rustcord_start_block_analytics();
     rustcord_start_badges();

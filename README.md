@@ -7,7 +7,7 @@ Plugins for the new Discord on Linux, the native client written in Rust. RustCor
 
 ## Install
 
-You need gcc, curl and Discord installed from its package, not from Flatpak or Snap.
+You need gcc, git, curl and Discord installed from its package, not from Flatpak or Snap.
 
 ```sh
 git clone https://github.com/azfasty/rustcord
@@ -15,20 +15,31 @@ cd rustcord
 ./install.sh
 ```
 
-Quit Discord, then start it from the app menu. To update RustCord, run `git pull` and `./install.sh` again. To remove it, run `./install.sh --remove`.
+Quit Discord, then start it from the app menu. To remove RustCord, run `./install.sh --remove`.
 
 RustCord stays when Discord restarts itself, with Ctrl+R or after an update. If Discord crashes twice in a row just after it started, it starts once without RustCord, so that an update can never lock you out.
+
+### Updates
+
+RustCord keeps itself up to date. It looks for a new version on GitHub:
+
+- when Discord starts, at most once an hour. The new version is installed at once, before Discord opens.
+- every hour. A notification then tells you that RustCord was updated, and a click on it restarts Discord.
+- when you click Check for Updates in the settings.
+
+When an update brings new plugins, Discord's What's New window shows them once. If you changed the code of RustCord, it does not update itself, so your changes are never replaced.
 
 ## Settings
 
 Discord's settings get a RustCord section with two pages.
 
-**RustCord** has buttons to edit your QuickCSS, open the settings folder and reload the badges and restart Discord, the names of RustCord's supporters, and two switches, both on:
+**RustCord** has buttons to check for updates, edit your QuickCSS, open the settings folder, reload the badges and restart Discord, the names of RustCord's supporters, and three switches, all on:
 
 | Setting | What it does |
 | ------- | ------------ |
 | Enable Custom CSS | Applies the colors of your QuickCSS |
 | Block Discord Analytics | Stops the tracking events, the metrics and the crash reports |
+| Automatic Updates | Looks for a new version when Discord starts and every hour, and installs it |
 
 **Plugins** has a switch for each plugin. Your choices and your QuickCSS are in `~/.config/rustcord`.
 
@@ -116,12 +127,15 @@ Logs are lost when Discord closes. Edits of your own messages and of bots are no
 
 - ClearURLs, Unindent and SendTimestamps do not change the messages you edit.
 - AnonymiseFileNames hides the name from other people, not from Discord.
-- RelationshipNotifier needs `notify-send`. It keeps the names of your friends, servers and groups in `~/.config/rustcord`, only on your computer. It cannot know what you remove from another device, so it tells you that too.
+- The notifications need `notify-send`, and a desktop that lets you click them.
+- RelationshipNotifier keeps the names of your friends, servers and groups in `~/.config/rustcord`, only on your computer. It cannot know what you remove from another device, so it tells you that too.
 - ReadAllNotifications does what Mark As Read does on each server. Your private messages stay unread.
 
 ## How it works
 
 `install.sh` compiles `plugins/` into one library, and copies Discord's app menu entry to your home folder so that it preloads the library. In Discord, `plugins/rustcord.c` finds the functions that the plugins need by how their code starts, then sends their calls to the plugins. An update can change that code, which is why it can break them.
+
+`update.sh` is installed next to the library. It keeps its own copy of this repository, and runs `install.sh` from there when `plugins/` changes on GitHub.
 
 To add a plugin, put its `.c` file in `plugins/` and list it in `rustcord.h`, `rustcord.c` and `settings.c`.
 

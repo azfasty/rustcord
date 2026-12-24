@@ -5,7 +5,7 @@
 static char path[64];
 static int downloads;
 void rustcord_path(char out[4096], const char *name) { assert(!strcmp(name, "badges.json")); strcpy(out, path); }
-void rustcord_run(const char *command, const char *argument) { assert(strstr(command, FOLDER "badges.json") && !strcmp(argument, path)); downloads++; }
+int rustcord_run(const char *command, const char *argument) { assert(strstr(command, FOLDER "badges.json") && !strcmp(argument, path)); return downloads++, 0; }
 void rustcord_hook(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; }
 
 static char got[4096];

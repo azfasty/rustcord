@@ -1,7 +1,6 @@
 // The RustCord section of the settings, in place of pages that only Discord's staff can see.
 // Choices are saved in ~/.config/rustcord/settings.conf.
 #define _GNU_SOURCE
-#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +12,7 @@
 static const struct { const char *id, *name, *description; } plugins[PLUGINS] = {
     [CUSTOM_CSS] = {"rustcord-custom-css", "Enable Custom CSS", "Apply the colors of your QuickCSS. Restart Discord to see a change."},
     [BLOCK_ANALYTICS] = {"rustcord-block-analytics", "Block Discord Analytics", "Block Discord's tracking analytics and crash reports. Restart Discord after a change."},
+    [AUTOMATIC_UPDATES] = {"rustcord-automatic-updates", "Automatic Updates", "Looks for a new version of RustCord when Discord starts and every hour, and installs it."},
     [MESSAGE_LOGGER] = {"rustcord-message-logger", "MessageLogger", "Keeps deleted messages, in red, and the old versions of edited ones, in gray."},
     [SILENT_TYPING] = {"rustcord-silent-typing", "SilentTyping", "Nobody sees that you are typing."},
     [NO_REPLY_MENTION] = {"rustcord-no-reply-mention", "NoReplyMention", "Replies do not ping the person, unless you turn the ping on for that reply."},
@@ -26,10 +26,12 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [READ_ALL_NOTIFICATIONS] = {"rustcord-read-all-notifications", "ReadAllNotifications", "Adds a button at the top of Discord that marks all your servers as read."},
     [NO_F1] = {"rustcord-no-f1", "NoF1", "F1 no longer opens the help center in your browser."},
 };
-int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1, [NO_F1] = 1};
+int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [AUTOMATIC_UPDATES] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1, [NO_F1] = 1};
+static int is_new[PLUGINS]; // Added since the last start.
 
-enum { EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, VIEW_SOURCE, ACTIONS };
+enum { UPDATE, EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, VIEW_SOURCE, ACTIONS };
 static const struct { const char *id, *name, *description, *button; } actions[ACTIONS] = {
+    [UPDATE] = {"rustcord-update", "Updates", NULL, "Check for Updates"},
     [EDIT_CSS] = {"rustcord-edit-css", "QuickCSS", "Change the colors of Discord with the variables of its themes.", "Edit QuickCSS"},
     [OPEN_FOLDER] = {"rustcord-open-folder", "Settings folder", "Where RustCord keeps your choices and your QuickCSS.", "Open Settings Folder"},
     [REFRESH_BADGES] = {"rustcord-refresh-badges", "Badges", "Downloads the badges of profiles again, to see a new one now.", "Refresh Badges"},
@@ -110,9 +112,17 @@ _Static_assert(sizeof(Switch) == 0x260 && offsetof(Switch, click) == 0x248 && si
 static uint32_t view_id[2];
 static int open_page, page_offset;
 static void (*row_to_element)(Element *out, void *row), (*section_to_element)(void *out, Section *section);
-static char library[4096];
 
-static void load(void) {
+static void save(void) {
+    char path[4096];
+    rustcord_path(path, "settings.conf");
+    FILE *file = fopen(path, "w");
+    if (!file) { perror("RustCord: settings not saved"); return; }
+    for (int n = 0; n < PLUGINS; n++) if (!is_new[n]) fprintf(file, "%s=%d\n", plugins[n].name, rustcord_enabled[n]);
+    if (fclose(file)) perror("RustCord: settings not saved");
+}
+
+void rustcord_load_settings(void) {
     char path[4096], old[4096], line[64];
     rustcord_path(path, "");
     mkdir(path, 0700);
@@ -120,28 +130,36 @@ static void load(void) {
     rustcord_path(old, "../rustcord.conf");
     if (access(path, F_OK)) rename(old, path); // Where it was before.
     FILE *file = fopen(path, "r");
-    if (!file) return;
+    if (!file) { save(); return; } // Every plugin is new, so none is.
+    for (int n = MESSAGE_LOGGER; n < PLUGINS; n++) is_new[n] = 1;
     while (fgets(line, sizeof line, file)) {
         char *value = strchr(line, '=');
         if (!value) continue;
         *value++ = 0;
-        for (int n = 0; n < PLUGINS; n++) if (!strcmp(line, plugins[n].name)) rustcord_enabled[n] = *value == '1';
+        for (int n = 0; n < PLUGINS; n++) if (!strcmp(line, plugins[n].name)) rustcord_enabled[n] = *value == '1', is_new[n] = 0;
     }
     fclose(file);
 }
 
-static void save(void) {
-    char path[4096];
-    rustcord_path(path, "settings.conf");
-    FILE *file = fopen(path, "w");
-    if (!file) { perror("RustCord: settings not saved"); return; }
-    for (int n = 0; n < PLUGINS; n++) fprintf(file, "%s=%d\n", plugins[n].name, rustcord_enabled[n]);
-    if (fclose(file)) perror("RustCord: settings not saved");
+char *rustcord_news(void) {
+    char *text = NULL;
+    size_t len;
+    FILE *out = memchr(is_new, 1, sizeof is_new) ? open_memstream(&text, &len) : NULL;
+    if (!out) return NULL;
+    fputs("RustCord was updated and has new plugins. You can turn them on and off in **Settings > RustCord > Plugins**.\n", out);
+    for (int n = 0; n < PLUGINS; n++)
+        if (is_new[n]) fprintf(out, "\n%s {added}\n======================\n\n%s%s\n", plugins[n].name, plugins[n].description, rustcord_enabled[n] ? "" : " It is off until you turn it on.");
+    return fclose(out) ? NULL : text;
+}
+
+void rustcord_news_seen(void) {
+    memset(is_new, 0, sizeof is_new);
+    save();
 }
 
 static void on_switch(const size_t *plugin, int checked, void *window, void *app) {
     (void)checked, (void)window;
-    rustcord_enabled[*plugin] = !rustcord_enabled[*plugin];
+    rustcord_enabled[*plugin] = !rustcord_enabled[*plugin], is_new[*plugin] = 0;
     save();
     ((void (*)(void *, uint32_t, uint32_t))functions[REDRAW].original)(app, view_id[0], view_id[1]);
 }
@@ -163,16 +181,16 @@ static void edit_css(void) {
 
 static void on_button(const size_t *action, const void *event, void *window, void *app) {
     char path[4096];
-    (void)event, (void)window, (void)app;
+    (void)event, (void)window;
+    if (*action == UPDATE) {
+        rustcord_check_for_updates();
+        ((void (*)(void *, uint32_t, uint32_t))functions[REDRAW].original)(app, view_id[0], view_id[1]);
+    }
     if (*action == EDIT_CSS) edit_css();
     if (*action == OPEN_FOLDER) rustcord_path(path, ""), rustcord_run("xdg-open \"$0\" &", path);
     if (*action == REFRESH_BADGES) rustcord_refresh_badges();
     if (*action == VIEW_SOURCE) rustcord_run("xdg-open \"$0\" &", "https://github.com/azfasty/rustcord");
-    if (*action != RESTART) return;
-    snprintf(path, sizeof path, "%d", getpid());
-    setenv("RUSTCORD", library, 1);
-    rustcord_run("(while kill -0 \"$0\"; do sleep 0.1; done; LD_PRELOAD=\"$RUSTCORD\" exec discord) > /dev/null 2>&1 &", path);
-    kill(getpid(), SIGTERM);
+    if (*action == RESTART) rustcord_restart();
 }
 
 static void *title(void *out, int page) {
@@ -220,7 +238,8 @@ static void add_buttons(Section *section) {
         Button button;
         uint64_t row[0x88 / 8];
         Element element;
-        Text name = text(actions[n].name), description = text(actions[n].description), label = text(actions[n].button);
+        Text name = text(actions[n].name), description = text(n == UPDATE ? rustcord_update_text() : actions[n].description);
+        Text label = text(n == UPDATE && rustcord_is_updated() ? actions[RESTART].button : actions[n].button);
         ((void (*)(void *, const char *, size_t, Text *))functions[NEW_BUTTON].original)(&button, actions[n].id, strlen(actions[n].id), &label);
         ((char *)&button)[0x357] = 1; // The size, as in Discord's pages.
         clicks[n] = (Click){1 << 30, 1 << 30, n};
@@ -255,6 +274,7 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context) 
         section_to_element(out, &section);
         return out;
     }
+    rustcord_count_seconds("rustcord-page", 0, window, (void *)context[0]); // To show what the check for updates finds.
     Section page = new_section(NULL), buttons = new_section("Quick Actions"), switches = new_section("Settings");
     Element element;
     add_buttons(&buttons);
@@ -308,9 +328,6 @@ static void add_section(void) {
 }
 
 void rustcord_start_settings(void) {
-    const char *preload = getenv("LD_PRELOAD");
-    snprintf(library, sizeof library, "%s", preload ? preload : "");
-    load();
     if (rustcord_find("Settings", functions, FUNCTIONS)) return;
     row_to_element = rustcord_called(&functions[ROW_USER], 0x36);
     section_to_element = rustcord_called(&functions[SECTION_USER], 0xd0);

@@ -8,4 +8,5 @@ for test in *.c; do
     gcc -Wall -Wextra -g -fsanitize=address,undefined -fexceptions -o "$dir/test" "$test" -lm
     ASAN_OPTIONS=detect_leaks=0 "$dir/test" 2> "$dir/log" || { cat "$dir/log"; exit 1; }
 done
+./update.sh
 echo "All tests passed."

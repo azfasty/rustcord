@@ -3,7 +3,11 @@
 #include <sys/stat.h>
 
 const char *__asan_default_options(void) { return "intercept_memmem=0"; } // It reads the whole program.
+void rustcord_load_settings(void) {}
+void rustcord_update_at_start(char **arguments) { (void)arguments; }
 void rustcord_start_settings(void) {}
+void rustcord_start_updates(void) {}
+void rustcord_start_whats_new(void) {}
 void rustcord_start_custom_css(void) {}
 void rustcord_start_block_analytics(void) {}
 void rustcord_start_badges(void) {}
