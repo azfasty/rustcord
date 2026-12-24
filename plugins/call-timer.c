@@ -47,11 +47,12 @@ static uint64_t number(Span id) { return is_string(id) ? strtoull(id.at + 1, NUL
 
 static void *on_voice(void *out, void *state, Event *event, void *extra) {
     Span json = {event->json, event->json_len};
-    uint64_t id = number(get(json, "channel_id"));
-    if (rustcord_account && number(get(json, "user_id")) == rustcord_account && (id != channel || user != rustcord_account)) {
+    uint64_t id = number(get(json, "channel_id")), me = rustcord_user(state);
+    // Another account that is connected too can only take the call, not end it.
+    if (me && number(get(json, "user_id")) == me && (user == me ? id != channel : id != 0)) {
         struct timespec now;
         clock_gettime(CLOCK_REALTIME, &now);
-        channel = id, user = rustcord_account;
+        channel = id, user = me;
         start = id ? now.tv_sec * 1000ll + now.tv_nsec / 1000000 : 0;
     }
     return voice_changed(out, state, event, extra);

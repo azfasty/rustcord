@@ -29,12 +29,11 @@ static Function functions[] = {
 
 enum { FRIEND = 'f', REQUEST = 'r', SERVER = 's', GROUP = 'g' }; // How the file calls them.
 typedef struct { uint64_t id; int kind; char *name; Span people; } Known; // The name can be NULL. The people are only there for ready().
-typedef struct { Known *at; size_t count, capacity; } List;
-static List known;
-uint64_t rustcord_account;
+typedef struct { Known *at; size_t count, capacity; int changed; } List; // Changed since the file was written.
+typedef struct { uint64_t id; List known; } Account;
+static Account accounts[16]; // Discord keeps the ones you switch between connected.
 static uint64_t own[32]; // What you removed yourself.
 static size_t next_own;
-static int changed; // Since the file was written.
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 static uint64_t number(Span id) { return is_string(id) ? strtoull(id.at + 1, NULL, 10) : 0; }
@@ -107,6 +106,12 @@ static void add_person(char **group, Span user) {
     free(shown);
 }
 
+// With 0, a free place.
+static Account *account(uint64_t id) {
+    for (size_t i = 0; i < sizeof accounts / sizeof *accounts; i++) if (accounts[i].id == id) return &accounts[i];
+    return NULL;
+}
+
 static Known *find(const List *list, uint64_t id) {
     for (size_t i = 0; i < list->count; i++) if (list->at[i].id == id) return &list->at[i];
     return NULL;
@@ -117,7 +122,7 @@ static void add(List *list, int kind, uint64_t id, char *name) {
     Known *old = id ? find(list, id) : NULL;
     if (name && !*name) free(name), name = NULL;
     if (old) {
-        changed |= old->kind != kind || (name && (!old->name || strcmp(old->name, name)));
+        list->changed |= old->kind != kind || (name && (!old->name || strcmp(old->name, name)));
         old->kind = kind;
         if (name) free(old->name), old->name = name;
         return;
@@ -129,13 +134,13 @@ static void add(List *list, int kind, uint64_t id, char *name) {
     }
     if (!id || list->count == list->capacity) { free(name); return; }
     list->at[list->count++] = (Known){id, kind, name, {0}};
-    changed = 1;
+    list->changed = 1;
 }
 
 static void drop(List *list, Known *one) {
     free(one->name);
     *one = list->at[--list->count];
-    changed = 1;
+    list->changed = 1;
 }
 
 static void clear(List *list) {
@@ -144,37 +149,38 @@ static void clear(List *list) {
     *list = (List){0};
 }
 
-static void file_path(char path[4096]) {
+static void file_path(char path[4096], uint64_t id) {
     char name[64];
-    snprintf(name, sizeof name, "relationships-%" PRIu64 ".txt", rustcord_account);
+    snprintf(name, sizeof name, "relationships-%" PRIu64 ".txt", id);
     rustcord_path(path, name);
 }
 
-static void save(void) {
+static void save(Account *user) {
     char path[4096], temporary[4100];
-    if (!rustcord_account || !changed) return;
-    file_path(path);
-    if (!rustcord_enabled[RELATIONSHIP_NOTIFIER]) { unlink(path), changed = 0; return; } // Or it would later tell old news.
+    List *known = &user->known;
+    if (!known->changed) return;
+    file_path(path, user->id);
+    if (!rustcord_enabled[RELATIONSHIP_NOTIFIER]) { unlink(path), known->changed = 0; return; } // Or it would later tell old news.
     snprintf(temporary, sizeof temporary, "%s.new", path);
     FILE *file = fopen(temporary, "w");
     if (!file) return;
-    for (const Known *one = known.at; one < known.at + known.count; one++) fprintf(file, "%c %" PRIu64 " %s\n", one->kind, one->id, one->name ? one->name : "");
+    for (const Known *one = known->at; one < known->at + known->count; one++) fprintf(file, "%c %" PRIu64 " %s\n", one->kind, one->id, one->name ? one->name : "");
     if (fclose(file)) unlink(temporary);
-    else changed = rename(temporary, path);
+    else known->changed = rename(temporary, path);
 }
 
-static List load(void) {
+static List load(uint64_t id) {
     char path[4096], *line = NULL;
     size_t size = 0;
     ssize_t len;
     List list = {0};
-    file_path(path);
+    file_path(path, id);
     FILE *file = fopen(path, "r");
     while (file && (len = getline(&line, &size, file)) > 3) {
         char *name;
         line[len - 1] = 0;
-        uint64_t id = strtoull(line + 2, &name, 10);
-        add(&list, *line, id, strdup(*name ? name + 1 : name));
+        uint64_t one = strtoull(line + 2, &name, 10);
+        add(&list, *line, one, strdup(*name ? name + 1 : name));
     }
     free(line);
     if (file) fclose(file);
@@ -200,7 +206,7 @@ static void *tell_later(void *data) {
 }
 
 // Forgets one, and tells it unless you did it.
-static void lose(Known *one, const char *before, const char *after) {
+static void lose(List *known, Known *one, const char *before, const char *after) {
     News *news = rustcord_enabled[RELATIONSHIP_NOTIFIER] ? malloc(sizeof *news) : NULL;
     pthread_t thread;
     if (news) {
@@ -209,7 +215,7 @@ static void lose(Known *one, const char *before, const char *after) {
         else if (pthread_create(&thread, NULL, tell_later, news)) free(news->text), free(news);
         else pthread_detach(thread);
     }
-    drop(&known, one);
+    drop(known, one);
 }
 
 // Everything, when Discord connects.
@@ -218,11 +224,14 @@ static void ready(Span json) {
     uint64_t id = number(get(get(json, "user"), "id"));
     List now = {0};
     if (!id || !is_array(friends) || !is_array(servers) || !is_array(groups)) return;
-    if (id != rustcord_account) {
-        rustcord_account = id;
-        clear(&known);
-        if (rustcord_enabled[RELATIONSHIP_NOTIFIER]) known = load();
+    Account *user = account(id);
+    if (!user) {
+        user = account(0);
+        if (!user) return;
+        user->id = id;
+        if (rustcord_enabled[RELATIONSHIP_NOTIFIER]) user->known = load(id);
     }
+    List *known = &user->known;
     for (Span rest = friends; (one = next(&rest)).at;) {
         Span type = get(one, "type");
         if (type.len == 1 && (*type.at == '1' || *type.at == '3')) add(&now, *type.at == '1' ? FRIEND : REQUEST, number(get(one, "id")), user_name(get(one, "user")));
@@ -248,7 +257,7 @@ static void ready(Span json) {
     char *text = NULL;
     size_t len;
     FILE *out = open_memstream(&text, &len);
-    for (Known *old = known.at; out && old < known.at + known.count; old++) {
+    for (Known *old = known->at; out && old < known->at + known->count; old++) {
         Known *same = find(&now, old->id);
         if (same && !same->name) same->name = old->name, old->name = NULL; // Discord does not always repeat it.
         if (same || is_own(old->id) || old->kind == REQUEST) continue;
@@ -258,17 +267,19 @@ static void ready(Span json) {
     }
     if (out && !fclose(out) && *text && rustcord_enabled[RELATIONSHIP_NOTIFIER]) rustcord_notify(text);
     free(text);
-    clear(&known);
-    known = now;
-    changed = 1;
-    save();
+    clear(known);
+    *known = now;
+    known->changed = 1;
+    save(user);
 }
 
-uint64_t *rustcord_servers(size_t *count) {
+uint64_t *rustcord_servers(uint64_t id, size_t *count) {
     pthread_mutex_lock(&lock);
+    const Account *user = id ? account(id) : NULL;
+    const List known = user ? user->known : (List){0};
     uint64_t *ids = known.count ? malloc(known.count * sizeof *ids) : NULL;
     *count = 0;
-    for (Known *one = known.at; ids && one < known.at + known.count; one++) if (one->kind == SERVER) ids[(*count)++] = one->id;
+    for (const Known *one = known.at; ids && one < known.at + known.count; one++) if (one->kind == SERVER) ids[(*count)++] = one->id;
     pthread_mutex_unlock(&lock);
     return ids;
 }
@@ -293,63 +304,69 @@ static void *send_request(void *out, Request *request, void *context) {
     return ((void *(*)(void *, Request *, void *))functions[1].original)(out, request, context);
 }
 
-static void relationship_changed(Span json) {
+static void relationship_changed(List *known, Span json) {
     Span type = get(json, "type"), user = get(json, "user");
     uint64_t id = number(get(json, "id"));
-    Known *old = find(&known, id);
-    if (type.len == 1 && (*type.at == '1' || *type.at == '3')) add(&known, *type.at == '1' ? FRIEND : REQUEST, id, user_name(user));
-    else if (old) drop(&known, old); // Blocked, for example.
+    Known *old = find(known, id);
+    if (type.len == 1 && (*type.at == '1' || *type.at == '3')) add(known, *type.at == '1' ? FRIEND : REQUEST, id, user_name(user));
+    else if (old) drop(known, old); // Blocked, for example.
 }
 
-static void relationship_removed(Span json) {
-    Known *old = find(&known, number(get(json, "id")));
-    if (old) lose(old, "", old->kind == FRIEND ? " removed you from their friends." : " took back their friend request.");
+static void relationship_removed(List *known, Span json) {
+    Known *old = find(known, number(get(json, "id")));
+    if (old) lose(known, old, "", old->kind == FRIEND ? " removed you from their friends." : " took back their friend request.");
 }
 
-static void server_changed(Span json) {
+static void server_changed(List *known, Span json) {
     Span name = get(get(json, "properties"), "name");
     uint64_t id = number(get(json, "id"));
-    if (!is_string(get(json, "joined_at")) && !find(&known, id)) return; // You only look at it.
-    add(&known, SERVER, id, decoded(name.at ? name : get(json, "name")));
+    if (!is_string(get(json, "joined_at")) && !find(known, id)) return; // You only look at it.
+    add(known, SERVER, id, decoded(name.at ? name : get(json, "name")));
 }
 
-static void server_removed(Span json) {
-    Known *old = find(&known, number(get(json, "id")));
-    if (old && get(json, "unavailable").len != 4) lose(old, "You were removed from the server ", "."); // True is only a problem of Discord.
+static void server_removed(List *known, Span json) {
+    Known *old = find(known, number(get(json, "id")));
+    if (old && get(json, "unavailable").len != 4) lose(known, old, "You were removed from the server ", "."); // True is only a problem of Discord.
 }
 
-static void channel_changed(Span json) {
+static void channel_changed(List *known, Span json) {
     Span type = get(json, "type"), people = get(json, "recipients"), one;
     char *name = decoded(get(json, "name"));
     if (type.len != 1 || *type.at != '3') { free(name); return; }
     if (!name || !*name) while ((one = next(&people)).at) add_person(&name, one);
-    add(&known, GROUP, number(get(json, "id")), name);
+    add(known, GROUP, number(get(json, "id")), name);
 }
 
-static void channel_removed(Span json) {
-    Known *old = find(&known, number(get(json, "id")));
-    if (old) lose(old, "You were removed from the group ", ".");
+static void channel_removed(List *known, Span json) {
+    Known *old = find(known, number(get(json, "id")));
+    if (old) lose(known, old, "You were removed from the group ", ".");
 }
 
-static struct { const char *name; void (*handle)(Span json); EventHandler original; } events[] = {
+static struct { const char *name; void (*handle)(List *known, Span json); EventHandler original; } events[] = {
     {"RELATIONSHIP_ADD", relationship_changed, NULL}, {"RELATIONSHIP_REMOVE", relationship_removed, NULL},
     {"GUILD_CREATE", server_changed, NULL}, {"GUILD_UPDATE", server_changed, NULL}, {"GUILD_DELETE", server_removed, NULL},
     {"CHANNEL_CREATE", channel_changed, NULL}, {"CHANNEL_UPDATE", channel_changed, NULL}, {"CHANNEL_DELETE", channel_removed, NULL},
 };
 #define EVENTS (sizeof events / sizeof *events)
 
+static const char plugins[] = "RelationshipNotifier and ReadAllNotifications"; // The other one needs the servers.
+static int is_lost;
+
 static void *on_event(void *out, void *state, Event *event, void *extra) {
     size_t i = 0;
     while (i < EVENTS - 1 && (strlen(events[i].name) != event->name_len || memcmp(events[i].name, event->name, event->name_len))) i++;
+    uint64_t id = rustcord_user(state);
     pthread_mutex_lock(&lock);
-    events[i].handle((Span){event->json, event->json_len});
-    save();
+    Account *user = id ? account(id) : NULL;
+    if (user) {
+        events[i].handle(&user->known, (Span){event->json, event->json_len});
+        save(user);
+    } else if (!is_lost) is_lost = 1, rustcord_missing(plugins, "the account of an event");
     pthread_mutex_unlock(&lock);
     return events[i].original(out, state, event, extra);
 }
 
 void rustcord_start_relationship_notifier(void) {
-    static const char plugins[] = "RelationshipNotifier, CallTimer and ReadAllNotifications"; // The others need the account and the servers.
     if (rustcord_find(plugins, functions, 2)) return;
     for (size_t i = 0; i < EVENTS; i++)
         if (!(events[i].original = rustcord_on(events[i].name, on_event))) { rustcord_missing(plugins, events[i].name); return; }

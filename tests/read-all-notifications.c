@@ -8,9 +8,10 @@ void rustcord_missing(const char *plugin, const char *name) { (void)name; assert
 void rustcord_replace(Function *list, int count) { assert(list == functions && count == FUNCTIONS); replaced++; }
 
 static int window, app, built, added, helped, marked;
-static char state[0x40];
+static char state[0x40], client[0x7e0], shared[0x60];
 static size_t joined = 3;
-uint64_t *rustcord_servers(size_t *count) {
+uint64_t *rustcord_servers(uint64_t user, size_t *count) {
+    assert(user == 7);
     uint64_t *ids = joined ? malloc(joined * sizeof *ids) : NULL;
     for (size_t i = 0; i < joined; i++) ids[i] = 100 + i;
     *count = joined;
@@ -49,6 +50,8 @@ int main(void) {
     functions[WINDOW_STATE].original = fake_state, functions[HANDLE].original = fake_handle;
     for (wrong = 1; wrong <= 2; wrong++) rustcord_start_read_all_notifications(), assert(!replaced && missing == wrong);
     wrong = 0, rustcord_start_read_all_notifications(), assert(replaced == 1 && missing == 2);
+
+    *(char **)(state + 0x20) = client, *(char **)(client + 0x7d8) = shared, *(uint64_t *)(shared + 0x50) = 7;
 
     // The button goes before Discord's own.
     Node bar = {{7}}, out;

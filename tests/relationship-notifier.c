@@ -32,14 +32,15 @@ static void expect(const char *expected) { // News come from other threads.
 }
 
 static int handled;
-static void *original(void *out, void *state, Event *event, void *extra) { assert(state == &handled && extra == told && event->json_len); handled++; return out; }
+static uint64_t state[7] = {[6] = 1}; // Of the first account.
+static void *original(void *out, void *s, Event *event, void *extra) { assert(s == state && extra == told && event->json_len); handled++; return out; }
 EventHandler rustcord_on(const char *event, EventHandler handler) { assert(handler == on_event); return absent && !strcmp(event, "GUILD_DELETE") ? NULL : original; }
 static void event(const char *name, const char *json) {
     size_t len = strlen(json);
     char *exact = malloc(len); // Not terminated: reading past the end is an error.
     memcpy(exact, json, len);
     int before = handled, out;
-    assert(on_event(&out, &handled, &(Event){name, strlen(name), exact, len}, told) == &out && handled == before + 1);
+    assert(on_event(&out, state, &(Event){name, strlen(name), exact, len}, told) == &out && handled == before + 1);
     free(exact);
 }
 
@@ -95,7 +96,8 @@ static void check_text(const char *json, const char *expected) {
 
 int main(void) {
     size_t none = 1;
-    assert(!rustcord_servers(&none) && !none);
+    assert(!rustcord_servers(0, &none) && !none), none = 1;
+    assert(!rustcord_servers(1, &none) && !none);
     assert(mkdtemp(folder));
     functions[0].original = fake_read, functions[1].original = fake_send;
     rustcord_start_relationship_notifier();
@@ -158,8 +160,30 @@ int main(void) {
     file_is("1", "f 15 dan\ns 23 New three\ng 34 a, B\ng 35 Named\n");
 
     // Another account, then what happened to the first one meanwhile.
-    connect_with(READY("2", BOB, "", ""));
-    file_is("2", "f 12 bob\n");
+    connect_with(READY("2", BOB, SERVER_1, ""));
+    file_is("2", "f 12 bob\ns 21 One\n");
+    file_is("1", "f 15 dan\ns 23 New three\ng 34 a, B\ng 35 Named\n");
+
+    // Both stay connected, and each has its own events.
+    size_t count;
+    uint64_t *servers = rustcord_servers(1, &count);
+    assert(count == 1 && *servers == 23), free(servers);
+    servers = rustcord_servers(2, &count);
+    assert(count == 1 && *servers == 21), free(servers);
+    event("GUILD_DELETE", "{\"id\":\"21\"}"), event("RELATIONSHIP_REMOVE", "{\"id\":\"12\",\"type\":1}"); // The first one does not have them.
+    event("GUILD_CREATE", "{\"id\":\"25\",\"joined_at\":\"2025\",\"name\":\"Five\"}");
+    expect("");
+    state[6] = 2;
+    event("RELATIONSHIP_REMOVE", "{\"id\":\"12\",\"type\":1}");
+    expect("bob removed you from their friends.|");
+    file_is("2", "s 21 One\n");
+    file_is("1", "f 15 dan\ns 23 New three\ng 34 a, B\ng 35 Named\ns 25 Five\n");
+    assert(!missing);
+    state[6] = 3, event("GUILD_DELETE", "{\"id\":\"21\"}"), assert(missing == 1); // Nobody that connected: said once.
+    state[6] = 0, event("GUILD_DELETE", "{\"id\":\"21\"}"), assert(missing == 1), missing = 0;
+    expect("");
+    state[6] = 1, event("GUILD_DELETE", "{\"id\":\"25\"}");
+    expect("You were removed from the server Five.|");
     connect_with(READY("1", "{\"id\":\"15\",\"type\":1}", "{\"id\":\"23\",\"data_mode\":\"partial\",\"properties\":null}", ""));
     expect("You are no longer in the group a, B.\nYou are no longer in the group Named.|");
     file_is("1", "f 15 dan\ns 23 New three\n"); // Names stay when Discord does not repeat them.
@@ -182,12 +206,22 @@ int main(void) {
     const char *const odd[] = {"{\"id\":\"11\"}", "{\"id\":11}", "{\"id\":\"\"}", "[", "{\"id\":\"11"};
     for (size_t i = 0; i < 2 * EVENTS; i++) if (strcmp(events[i % EVENTS].name + strlen(events[i % EVENTS].name) - 6, "REMOVE") && !strstr(events[i % EVENTS].name, "DELETE")) event(events[i % EVENTS].name, odd[i % 5]);
     expect("");
-    assert(known.count == 6); // Alice had no type, so she is not a friend anymore.
-    size_t count;
-    uint64_t *servers = rustcord_servers(&count);
-    assert(servers && count && count < known.count && rustcord_account == 1);
-    for (size_t i = 0; i < count; i++) assert(find(&known, servers[i])->kind == SERVER);
+    const List *known = &account(1)->known;
+    assert(known->count == 6); // Alice had no type, so she is not a friend anymore.
+    servers = rustcord_servers(1, &count);
+    assert(servers && count && count < known->count);
+    for (size_t i = 0; i < count; i++) assert(find(known, servers[i])->kind == SERVER);
     free(servers);
+
+    // More accounts than there are places.
+    for (char user = 'a'; user < 'a' + 20; user++) {
+        char json[] = READY("100", "", SERVER_1, "");
+        json[21] = '1' + (user - 'a') / 10, json[22] = '0' + (user - 'a') % 10;
+        connect_with(json);
+    }
+    assert(account(230) == &accounts[15] && !account(240) && account(1)->known.count == 6);
+    servers = rustcord_servers(240, &count), assert(!servers && !count);
+    expect("");
 
     // Off: nothing is told or kept.
     rustcord_enabled[RELATIONSHIP_NOTIFIER] = 0;

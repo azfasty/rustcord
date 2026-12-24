@@ -16,7 +16,7 @@ _Static_assert(sizeof(IconButton) == 0x2d8, "Phoenix's sizes");
 enum { MARK_AS_READ = 0xa3 }; // Discord's number for the icon.
 
 static void *add_help(void *out, void *bar, const Help *help);
-enum { HELP, NEW_BUTTON, MARK_FOLDER, WINDOW_STATE, HANDLE, FUNCTIONS };
+enum { HELP, NEW_BUTTON, MARK_FOLDER, WINDOW_STATE, HANDLE, READ_STATE, FUNCTIONS };
 static Function functions[FUNCTIONS] = {
     [HELP] = {"help button",
         "41 57 41 56 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 fb 48 8b 02 80 38 00 0f 84 ?? ?? ?? ?? 4c 8b 7a 08 4c 8b 72 10 48 8d 7c "
@@ -29,6 +29,9 @@ static Function functions[FUNCTIONS] = {
     [WINDOW_STATE] = {"state of a window",
         "55 41 57 41 56 41 55 41 54 53 48 83 ec 48 48 89 f3 44 8b a7 78 39 00 00 44 8b af 7c 39 00 00 0f 10 87 80 39 00 00", NULL, 0, NULL},
     [HANDLE] = {"handle of a state", "53 48 8b 5f 30 48 83 c7 20 ff 15 ?? ?? ?? ?? 48 89 c2 48 89 d8 5b c3", NULL, 0, NULL},
+    [READ_STATE] = {"read the state of a client", // Not called: read_all() does the same, so this checks the numbers.
+        "41 57 41 56 41 54 53 48 83 ec 38 49 89 ce 49 89 d7 48 89 fb 48 8b 06 48 8b b0 d8 07 00 00 48 83 c6 10 49 89 e4 4c 89 e7 "
+        "4c 89 c2 ff 15 ?? ?? ?? ?? 49 8b 04 24 48 83 c0 10", NULL, 0, NULL},
 };
 static void (*add_button)(Node *out, void *bar, IconButton *button);
 
@@ -36,12 +39,13 @@ static void (*add_button)(Node *out, void *bar, IconButton *button);
 static void read_all(const void *self, const void *event, void *window, void *app) {
     static const char action[] = "mark-folder-read";
     size_t count;
-    uint64_t *servers = rustcord_servers(&count);
     (void)self, (void)event;
-    if (!count) { free(servers); return; }
-    char *state = ((void *(*)(void *, void *))functions[WINDOW_STATE].original)(window, app);
-    Handle handle = ((Handle (*)(void *))functions[HANDLE].original)(state);
-    ((int (*)(void *, Handle, uint64_t, const uint64_t *, size_t, const char *, size_t, void *))functions[MARK_FOLDER].original)(state + 0x20, handle, 0, servers, count, action, sizeof action - 1, app);
+    char *shown = ((void *(*)(void *, void *))functions[WINDOW_STATE].original)(window, app), *client = *(char **)(shown + 0x20), *state = *(char **)(client + 0x7d8) + 0x20;
+    uint64_t *servers = rustcord_servers(rustcord_user(state), &count);
+    if (count) {
+        Handle handle = ((Handle (*)(void *))functions[HANDLE].original)(shown);
+        ((int (*)(void *, Handle, uint64_t, const uint64_t *, size_t, const char *, size_t, void *))functions[MARK_FOLDER].original)(shown + 0x20, handle, 0, servers, count, action, sizeof action - 1, app);
+    }
     free(servers);
 }
 

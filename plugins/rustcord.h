@@ -6,7 +6,6 @@
 enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, READ_ALL_NOTIFICATIONS, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
-extern uint64_t rustcord_account; // The id of the user, or 0 until Discord connects.
 
 // One of Discord's functions. The code is how it starts, where ?? is any byte: addresses change with
 // each version. A hook gets the calls made through pointers. If there are direct calls too, moved is
@@ -34,6 +33,8 @@ typedef struct { const char *name; size_t name_len; const char *json; size_t jso
 typedef void *(*EventHandler)(void *out, void *state, Event *event, void *extra);
 // Replaces what handles an event. Returns what did before, to be called next, or NULL if there is no such event.
 EventHandler rustcord_on(const char *event, EventHandler handler);
+// Whose state it is, since Discord keeps several accounts connected: the id of the user.
+static inline uint64_t rustcord_user(const void *state) { return ((const uint64_t *)state)[6]; }
 
 // The path of a file of ~/.config/rustcord.
 void rustcord_path(char path[4096], const char *name);
@@ -45,8 +46,8 @@ void rustcord_notify(const char *text);
 void rustcord_refresh_badges(void);
 // The names of a group of supporters, from the same list, or NULL. To be freed.
 char *rustcord_supporters(const char *group);
-// The ids of the servers you are in, or NULL. To be freed.
-uint64_t *rustcord_servers(size_t *count);
+// The ids of the servers a user of this computer is in, or NULL. To be freed.
+uint64_t *rustcord_servers(uint64_t user, size_t *count);
 
 void rustcord_start_settings(void);
 void rustcord_start_custom_css(void);
