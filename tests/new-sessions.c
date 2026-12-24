@@ -29,7 +29,7 @@ static void answer(void) {
     int len = asprintf(&json, "{\"user_sessions\": %s}", devices);
     char *exact = malloc(len); // Not terminated: reading past the end is an error.
     memcpy(exact, json, len);
-    handler(&(Answer){status, exact, len, ""}, handler_data);
+    handler(&(Answer){status, exact, len, "", NULL}, handler_data);
     free(exact), free(json);
 }
 static void look(const char *list, int expected) { // At all the accounts that are due.

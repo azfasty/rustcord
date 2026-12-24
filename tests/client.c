@@ -88,23 +88,26 @@ static void work(void) {
     assert(run(NULL, context) == 1);
 }
 
+static char client_bytes[0x1000];
 static int answers;
 static Answer last;
 static char last_body[256], last_message[256];
 static void answered(const Answer *answer, void *data) {
     assert(data == &answers);
+    assert(answer->client->at == client_bytes && answer->client->user == 9);
     answers++, last = *answer;
     snprintf(last_body, sizeof last_body, "%.*s", (int)answer->len, answer->len ? answer->json : "");
     snprintf(last_message, sizeof last_message, "%s", answer->message);
 }
 
 static uint64_t state_of_client[16];
-static char client_bytes[0x1000];
 static const int api_offset = 0x7d0, state_offset = 0x7d8;
 static char *entries[3];
 static char entry[0x40];
 static void *clients_of(void *app) { return app; }
 static char *client_at(void *all, uint64_t key) { assert(all); return key < 3 ? entries[key] : NULL; }
+
+static void *state_of_window(void *window, void *app) { assert(app); return window; } // The client is at the same place as in an entry.
 
 static Shown last_shown;
 static int shown;
@@ -162,8 +165,11 @@ int main(void) {
     poll_call(result, &own, NULL);
     assert(tasks == 1);
     assert(rustcord_clients(&client, found) == 1 && found[0].at == client_bytes && found[0].user == 9);
+    functions[WINDOW_STATE].original = state_of_window;
+    Client shown_client = {0};
+    assert(rustcord_shown_client(entry, &client, &shown_client) && shown_client.at == client_bytes && shown_client.user == 9);
     state_of_client[4 + 6] = 0;
-    assert(!rustcord_clients(&client, found)); // Not logged in yet.
+    assert(!rustcord_clients(&client, found) && !rustcord_shown_client(entry, &client, &shown_client)); // Not logged in yet.
 
     // An answer.
     static const char body[] = "{\"a\": 1}";
@@ -189,8 +195,11 @@ int main(void) {
     check("{}", "8 /x {}");
     check("{\"bio\": \"a\\n\\\"b\\\" \\u00e9\\ud83d\\ude00\\/\", \"avatar\":null,\"colors\":[0, 16777215 , []],\"b\":{\"c\":true,\"d\":false}}",
         "8 /x {bio:\"a\n\"b\" \xc3\xa9\xf0\x9f\x98\x80/\",avatar:null,colors:[0,16777215,[],],b:{c:true,d:false,},}");
-    const char *const bad[] = {"", "-1", "{\"a\": -1}", "[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]"};
+    const char *const bad[] = {"", "-1", "{\"a\": -1}"};
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) check(bad[i], NULL);
+    char deep[2 * PARTS + 4] = "";
+    for (int i = 0; i <= PARTS; i++) deep[i] = '[', deep[PARTS + 1 + i] = ']';
+    check(deep, NULL);
 
     // Refusals, with the deepest message.
     Request holder = {0};
@@ -235,8 +244,12 @@ int main(void) {
     assert(kept.words[0] == 5 && kept.words[1] == 6);
     finish_update(&client);
     assert(shown == 2 && !rustcord_is_showing() && !strcmp(shown_text, "Second") && last_shown.kind == 2 && last_shown.icon == 0xffff);
-    rustcord_show(0, "Heart", "Third");
+    rustcord_show(0, "Heart", "Third\xc3");
     finish_update(&client);
-    assert(shown == 3 && last_shown.kind == 0 && last_shown.icon == 7 && updates == 4);
+    assert(shown == 3 && !strcmp(shown_text, "Third") && last_shown.kind == 0 && last_shown.icon == 7 && updates == 4);
+
+    // Rust texts have to be UTF-8.
+    const char *const texts[] = {"", "a\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80z", "a\xc3", "a\xe2\x82", "a\xc0\xaf", "a\xe0\x80\x80", "a\xed\xa0\xbd", "a\xf0\x80\x80\x80", "a\xf4\x90\x80\x80", "a\xff", "a\x80"};
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) assert(text_len(texts[i]) == (i < 2 ? strlen(texts[i]) : 1));
     puts("TEST_CLIENT_OK");
 }

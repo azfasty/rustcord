@@ -110,7 +110,7 @@ int main(void) {
     assert(replaced == 1 && !missing);
 
     check_text("\"a\\n\\\"b\\\\\\/\\u00e9\\u20ac\\ud83d\\ude00\\t\"", "a \"b\\/\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80 ");
-    check_text("\"\\u12\"", "12"), check_text("\"\\ud83d\"", "\xed\xa0\xbd"), check_text("\"\\u0000\\u001f\"", "  "), check_text("\"\"", "");
+    check_text("\"\\u12\"", "12"), check_text("\"\\ud83d\"", "\xef\xbf\xbd"), check_text("\"\\u0000\\u001f\"", "  "), check_text("\"\"", "");
     check_text("null", NULL), check_text("", NULL);
 
     // The first time, it only learns.

@@ -28,7 +28,7 @@ enum { REFUSED = 1, ACCEPTED = -1, PENDING = -2 };
 static void *poll_call(void *out, Call *call, void **context);
 static void finish_update(void *app);
 static Pair receive_input(void *window, const void *input);
-enum { CALL, RUN, MORE_RUN = RUN + 4, LAUNCH = MORE_RUN, FINISH_UPDATE = LAUNCH + 32, RECEIVE_INPUT, SHOW, CLIENT, READ_STATE, FUNCTIONS };
+enum { CALL, RUN, MORE_RUN = RUN + 4, LAUNCH = MORE_RUN, FINISH_UPDATE = LAUNCH + 32, RECEIVE_INPUT, SHOW, CLIENT, READ_STATE, WINDOW_STATE, FUNCTIONS };
 static Function functions[FUNCTIONS] = {
     [CALL] = {"send a request to its server",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec 00 10 00 00 48 c7 04 24 00 00 00 00 48 81 ec 00 10 00 00 48 c7 04 24 00 00 00 00 "
@@ -58,6 +58,9 @@ static Function functions[FUNCTIONS] = {
         "?? 49 89 c7 48 8d 78 20 48 33 58 30 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
     [READ_STATE] = {"read the state of a client", // Not called: it tells where a client keeps its state.
         "41 57 41 56 41 54 53 48 83 ec ?? 49 89 ce 49 89 d7 48 89 fb 48 8b 06 48 8b b0 ?? ?? 00 00 48 83 c6 10", NULL, 0, NULL},
+    [WINDOW_STATE] = {"state of a window",
+        "55 41 57 41 56 41 55 41 54 53 48 83 ec 48 48 89 f3 44 8b a7 ?? ?? 00 00 44 8b af ?? ?? 00 00 0f 10 87 ?? ?? 00 "
+        "00 0f 10 8f ?? ?? 00 00 48 8d 7c 24 20", NULL, 0, NULL},
 };
 static const Future *launched;
 static void *(*all_clients)(void *app);
@@ -65,12 +68,14 @@ static char *(*find_client)(void *all, uint64_t key);
 static void (*new_message)(Shown *out, const Text *text), (*add_message)(const void *window, void *app, const Shown *shown);
 static int state_place;
 
+enum { PARTS = 64 };
 typedef struct Request {
     struct Request *next;
-    char *client, *path;
+    Client client;
+    char *path;
     int method, is_done, part_count;
     Value body;
-    void *parts[16], *future;
+    void *parts[PARTS], *future;
     AnswerHandler answer;
     void *data;
 } Request;
@@ -94,7 +99,7 @@ static time_t seconds(void) {
 
 // Memory that is freed with the request.
 static void *keep(Request *request, size_t size) {
-    void *part = request->part_count < 16 ? calloc(1, size + !size) : NULL;
+    void *part = request->part_count < PARTS ? calloc(1, size + !size) : NULL;
     if (part) request->parts[request->part_count++] = part;
     return part;
 }
@@ -170,8 +175,8 @@ static void finish(Request *request, const void *out) {
     const Accepted *accepted = out;
     const Refused *refused = out;
     char message[256] = "";
-    Answer answer = {.message = message};
-    if (accepted->result == ACCEPTED) answer = (Answer){accepted->status, accepted->body, accepted->body ? accepted->len : 0, message};
+    Answer answer = {.message = message, .client = &request->client};
+    if (accepted->result == ACCEPTED) answer.status = accepted->status, answer.json = accepted->body, answer.len = accepted->body ? accepted->len : 0;
     else if (refused->result == REFUSED && refused->status >= 400 && refused->status < 600) {
         String text = refused->message;
         read_message(&refused->body, &text);
@@ -208,11 +213,11 @@ static int run(void *self, void **context) {
         Request *request = *at;
         current = request;
         launched->poll(ignored, request->future, context);
-        if (current) current = NULL, request->answer(&(Answer){.message = ""}, request->data), request->is_done = 1; // It did not send anything.
+        if (current) current = NULL, request->answer(&(Answer){.message = "", .client = &request->client}, request->data), request->is_done = 1; // It did not send anything.
         if (!request->is_done) { at = &request->next; continue; }
         *at = request->next;
         launched->drop(request->future);
-        release(request->client);
+        release(request->client.at);
         forget(request);
     }
     return 1; // Not finished.
@@ -246,15 +251,21 @@ static int api_place(const Client *client) {
     return place;
 }
 
+static int read_client(char *at, Client *client) {
+    *client = (Client){at, rustcord_user(*(char **)(at + state_place) + 0x20)};
+    return client->user && api_place(client);
+}
+
+int rustcord_shown_client(void *window, void *app, Client *client) {
+    return launched && read_client(*(char **)(((char *(*)(void *, void *))functions[WINDOW_STATE].original)(window, app) + 0x20), client);
+}
+
 int rustcord_clients(void *app, Client clients[16]) {
     void *all = all_clients ? all_clients(app) : NULL;
     int count = 0;
     for (uint64_t key = 0; all && key < 64 && count < 16; key++) {
         char *entry = find_client(all, key);
-        if (!entry) continue;
-        Client client = {*(char **)(entry + 0x20), 0};
-        client.user = rustcord_user(*(char **)(client.at + state_place) + 0x20);
-        if (client.user && api_place(&client)) clients[count++] = client;
+        if (entry && read_client(*(char **)(entry + 0x20), &clients[count])) count++;
     }
     return count;
 }
@@ -262,7 +273,7 @@ int rustcord_clients(void *app, Client clients[16]) {
 int rustcord_request(const Client *client, int method, const char *path, const char *json, AnswerHandler answer, void *data) {
     Request *request = launched && api_place(client) ? calloc(1, sizeof *request) : NULL;
     if (!request) return 0;
-    *request = (Request){.client = client->at, .path = strdup(path), .method = method, .future = calloc(1, launched->size), .answer = answer, .data = data};
+    *request = (Request){.client = *client, .path = strdup(path), .method = method, .future = calloc(1, launched->size), .answer = answer, .data = data};
     if (!request->path || !request->future || !read_json(request, json ? (Span){json, strlen(json)} : (Span){"null", 4}, &request->body)) { forget(request); return 0; }
     *(char **)request->future = client->at + api_place(client); // What follows is its state: 0.
     atomic_fetch_add((atomic_size_t *)client->at, 1);
@@ -279,6 +290,7 @@ void rustcord_show(int is_error, const char *icon, const char *text) {
     if (!message) return;
     *message = (Message){NULL, is_error, is_error ? NO_ICON : rustcord_icon(icon)};
     memcpy(message->text, text, size);
+    message->text[text_len(message->text)] = 0; // It may have been cut in the middle of a character.
     pthread_mutex_lock(&lock);
     while (*last) last = &(*last)->next;
     *last = message;
@@ -340,7 +352,7 @@ static int is_call(const Future *future) {
 }
 
 void rustcord_start_client(void) {
-    static const char plugins[] = "NewSessions";
+    static const char plugins[] = "NewSessions and ProfilePresets";
     if (rustcord_find(plugins, functions, FUNCTIONS)) return;
     for (int i = LAUNCH; i < FINISH_UPDATE && functions[i].original && !launched; i++) {
         const Future *future = given(rustcord_called(&functions[i], 0x19));

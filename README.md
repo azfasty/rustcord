@@ -31,7 +31,7 @@ When an update brings new plugins, Discord's What's New window shows them once. 
 
 ## Settings
 
-Discord's settings get a RustCord section with two pages.
+Discord's settings get a RustCord section with three pages.
 
 **RustCord** has a card to support the project, check for updates and see the source code. Below, there are buttons to edit your QuickCSS, open the settings folder, reload the badges and restart Discord, the names of RustCord's supporters, and three switches, all on:
 
@@ -42,6 +42,8 @@ Discord's settings get a RustCord section with two pages.
 | Automatic Updates | Looks for a new version when Discord starts and every hour, and installs it |
 
 **Plugins** has a switch for each plugin. Your choices and your QuickCSS are in `~/.config/rustcord`.
+
+**Profile Presets** is the page of [ProfilePresets](#profilepresets).
 
 ### QuickCSS
 
@@ -114,6 +116,7 @@ RustCord downloads this list from GitHub when Discord starts, and again at most 
 | ReadAllNotifications | on | Adds a button at the top of Discord, next to the inbox, that marks all your servers as read |
 | NoF1 | on | F1 no longer opens the help center in your browser. The `?` button at the top still does |
 | NewSessions | on | Shows a message in Discord when a new device logs in to one of your accounts, with the device and its place. If Discord was closed, it tells you when it starts |
+| ProfilePresets | on | Saves your whole profile, and puts it back later in one click. It has [its own page](#profilepresets) in the settings |
 
 ### MessageLogger
 
@@ -123,6 +126,15 @@ RustCord downloads this list from GitHub when Discord starts, and again at most 
 - Right-click a channel or a conversation for Clear Message Log, which clears all its logs.
 
 Logs are lost when Discord closes. Edits of your own messages and of bots are not logged.
+
+### ProfilePresets
+
+A preset has your display name and its style, pronouns, about me, avatar, banner, colors, decoration, nameplate, profile effect and server tag. Save Current Profile makes one, and Apply gives it to the account that you are using.
+
+- Each preset is a folder of `~/.config/rustcord/presets`. Rename the folder to rename the preset, or copy it to make another one.
+- To use another picture, replace `avatar.png` or `banner.png`, or add a GIF, JPEG or WebP file with the same name. To change the texts, edit `profile.json`. A line that you remove from it does not change your profile.
+- Discord limits how often you can change your name and your pictures, so only what is different is sent.
+- If Discord refuses something, such as a banner without Nitro, RustCord shows why and still changes the rest.
 
 ### Good to know
 

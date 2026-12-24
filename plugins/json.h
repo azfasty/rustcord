@@ -82,6 +82,7 @@ static inline size_t unescape(char *text, Span string) {
         p += 4;
         if (code >> 10 == 0x36 && end - p >= 6 && p[0] == '\\' && p[1] == 'u' && read_hex(p + 2, end) >> 10 == 0x37) // Two halves of an emoji.
             code = 0x10000 + ((code & 0x3ff) << 10 | (read_hex(p + 2, end) & 0x3ff)), p += 6;
+        if (code >> 11 == 0x1b) code = 0xfffd; // Only one of them.
         if (code < 0x80) { *out++ = code; continue; }
         if (code < 0x800) *out++ = 0xc0 | code >> 6;
         else {
@@ -92,6 +93,18 @@ static inline size_t unescape(char *text, Span string) {
         *out++ = 0x80 | (code & 63);
     }
     return out - text;
+}
+
+// How much of a text is valid from its start. Rust needs all of it to be.
+static inline size_t text_len(const char *text) {
+    const unsigned char *p = (const unsigned char *)text;
+    while (*p) {
+        int more = *p < 0x80 ? 0 : *p >= 0xc2 && *p < 0xe0 ? 1 : *p >= 0xe0 && *p < 0xf0 ? 2 : *p >= 0xf0 && *p < 0xf5 ? 3 : -1, found = 0;
+        while (found < more && p[found + 1] >> 6 == 2) found++;
+        if (found != more || (*p == 0xe0 && p[1] < 0xa0) || (*p == 0xed && p[1] > 0x9f) || (*p == 0xf0 && p[1] < 0x90) || (*p == 0xf4 && p[1] > 0x8f)) break;
+        p += more + 1;
+    }
+    return p - (const unsigned char *)text;
 }
 
 // The text of a string, on one line, or NULL. To be freed.

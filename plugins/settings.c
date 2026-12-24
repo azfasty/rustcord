@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include "rustcord.h"
 
@@ -26,12 +27,13 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [READ_ALL_NOTIFICATIONS] = {"rustcord-read-all-notifications", "ReadAllNotifications", "Adds a button at the top of Discord that marks all your servers as read."},
     [NO_F1] = {"rustcord-no-f1", "NoF1", "F1 no longer opens the help center in your browser."},
     [NEW_SESSIONS] = {"rustcord-new-sessions", "NewSessions", "Tells you when a new device logs in to your account, with its place."},
+    [PROFILE_PRESETS] = {"rustcord-profile-presets", "ProfilePresets", "Saves your whole profile, with its pictures and colors, to put it back later in one click. It has its own page in the settings."},
 };
-int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [AUTOMATIC_UPDATES] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1, [NO_F1] = 1, [NEW_SESSIONS] = 1};
+int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [AUTOMATIC_UPDATES] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1, [NO_F1] = 1, [NEW_SESSIONS] = 1, [PROFILE_PRESETS] = 1};
 static int is_new[PLUGINS]; // Added since the last start.
 
-// The first three are on the card at the top of the page.
-enum { SUPPORT, UPDATE, VIEW_SOURCE, EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, ACTIONS };
+// The first three are on the card at the top of the page, the last two on the page of the presets.
+enum { SUPPORT, UPDATE, VIEW_SOURCE, EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, SAVE_PRESET, OPEN_PRESETS, ACTIONS };
 static const struct { const char *id, *name, *icon; } actions[ACTIONS] = {
     [SUPPORT] = {"rustcord-support", "Support RustCord", "Heart"},
     [UPDATE] = {"rustcord-update", "Check for Updates", "Download"},
@@ -40,6 +42,8 @@ static const struct { const char *id, *name, *icon; } actions[ACTIONS] = {
     [OPEN_FOLDER] = {"rustcord-open-folder", "Open Settings Folder", "Folder"},
     [REFRESH_BADGES] = {"rustcord-refresh-badges", "Refresh Badges", "Badge"},
     [RESTART] = {"rustcord-restart", "Restart Discord", "Refresh"},
+    [SAVE_PRESET] = {"rustcord-save-preset", "Save Current Profile", "Bookmark"},
+    [OPEN_PRESETS] = {"rustcord-open-presets", "Open Presets Folder", "Folder"},
 };
 
 static void *title(void *out, int page);
@@ -123,8 +127,8 @@ static Function functions[FUNCTIONS] = {
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d1 89 f2 49 89 fe 89 34 24 89 4c 24 04|"
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d5 41 89 f7 49 89 fd 89 34 24 89 54 24 04", NULL, 0, NULL},
 };
-// Discord's numbers for its pages. Ours take the place of two, and are drawn by the code of the second.
-enum { RUSTCORD_PAGE = 0x17, PLUGINS_PAGE = 0x19 };
+// Discord's numbers for its pages. Ours take the place of three, and are drawn by the code of the last.
+enum { PRESETS_PAGE = 0x16, RUSTCORD_PAGE, PLUGINS_PAGE = 0x19 };
 enum { SMALL = 1, BLUE = 0, GRAY }; // The size and the kinds of buttons.
 
 // Rust values, as Phoenix lays them out.
@@ -192,11 +196,13 @@ void rustcord_news_seen(void) {
     save();
 }
 
+static void redraw(void *app) { ((void (*)(void *, uint32_t, uint32_t))functions[REDRAW].original)(app, view_id[0], view_id[1]); }
+
 static void on_switch(const size_t *plugin, int checked, void *window, void *app) {
     (void)checked, (void)window;
     rustcord_enabled[*plugin] = !rustcord_enabled[*plugin], is_new[*plugin] = 0;
     save();
-    ((void (*)(void *, uint32_t, uint32_t))functions[REDRAW].original)(app, view_id[0], view_id[1]);
+    redraw(app);
 }
 
 static void edit_css(void) {
@@ -216,11 +222,10 @@ static void edit_css(void) {
 
 static void on_button(const size_t *action, const void *event, void *window, void *app) {
     char path[4096];
-    (void)event, (void)window;
-    if (*action == UPDATE) {
-        rustcord_check_for_updates();
-        ((void (*)(void *, uint32_t, uint32_t))functions[REDRAW].original)(app, view_id[0], view_id[1]);
-    }
+    (void)event;
+    if (*action == UPDATE) rustcord_check_for_updates(), redraw(app);
+    if (*action == SAVE_PRESET) rustcord_save_preset(window, app), redraw(app);
+    if (*action == OPEN_PRESETS) rustcord_path(path, "presets"), mkdir(path, 0700), rustcord_run("xdg-open \"$0\" &", path);
     if (*action == EDIT_CSS) edit_css();
     if (*action == OPEN_FOLDER) rustcord_path(path, ""), rustcord_run("xdg-open \"$0\" &", path);
     if (*action == REFRESH_BADGES) rustcord_refresh_badges();
@@ -229,15 +234,36 @@ static void on_button(const size_t *action, const void *event, void *window, voi
     if (*action == RESTART) rustcord_restart();
 }
 
+// The first click on Delete asks for a second one.
+static const char *to_delete;
+static time_t asked_at;
+static int is_to_delete(const char *name) { return name == to_delete && time(NULL) - asked_at < 5; }
+
+static void on_apply(const char *const *name, const void *event, void *window, void *app) {
+    (void)event;
+    rustcord_apply_preset(*name, window, app);
+    redraw(app);
+}
+
+static void on_delete(const char *const *name, const void *event, void *window, void *app) {
+    (void)event, (void)window;
+    if (is_to_delete(*name)) rustcord_delete_preset(*name), to_delete = NULL;
+    else to_delete = *name, asked_at = time(NULL);
+    redraw(app);
+}
+
+static int is_ours(int page) { return page == RUSTCORD_PAGE || page == PLUGINS_PAGE || page == PRESETS_PAGE; }
+
 static void *title(void *out, int page) {
     page &= 0xff;
-    if (page != RUSTCORD_PAGE && page != PLUGINS_PAGE) return ((void *(*)(void *, int))functions[TITLE].original)(out, page);
-    *(Text *)out = page == RUSTCORD_PAGE ? (Text){0x18, "RustCord", 8} : (Text){0x18, "Plugins", 7};
+    if (!is_ours(page)) return ((void *(*)(void *, int))functions[TITLE].original)(out, page);
+    *(Text *)out = page == RUSTCORD_PAGE ? (Text){0x18, "RustCord", 8} : page == PLUGINS_PAGE ? (Text){0x18, "Plugins", 7} : (Text){0x18, "Profile Presets", 15};
     return out;
 }
 
 static int is_visible(unsigned char page, size_t flags) {
-    return page == RUSTCORD_PAGE || page == PLUGINS_PAGE || (((int (*)(int, size_t))functions[IS_VISIBLE].original)(page, flags) & 1);
+    if (page == PRESETS_PAGE) return rustcord_enabled[PROFILE_PRESETS];
+    return is_ours(page) || (((int (*)(int, size_t))functions[IS_VISIBLE].original)(page, flags) & 1);
 }
 
 static Text text(const char *string) { return (Text){0x18, string, strlen(string)}; }
@@ -268,47 +294,81 @@ static void add_switches(Section *section, size_t first, size_t end) {
     }
 }
 
-// Side by side, and below when there is no more room.
-static void add_buttons(Box *out, size_t first, size_t end) {
-    static const struct { void *drop; size_t size, align; void (*call[3])(const size_t *, const void *, void *, void *); } click_functions = {NULL, 8, 8, {on_button, on_button, on_button}};
-    static Click clicks[ACTIONS];
-    ((void (*)(Box *, const size_t *))functions[STORY_ROW].original)(out, (size_t[]){0, 8, 0}); // An empty Vec.
-    for (size_t n = first; n < end; n++) {
-        Button button;
-        Text label = text(actions[n == UPDATE && rustcord_is_updated() ? RESTART : n].name);
-        ((void (*)(void *, const char *, size_t, Text *))functions[NEW_BUTTON].original)(&button, actions[n].id, strlen(actions[n].id), &label);
-        button.icon = rustcord_icon(actions[n].icon);
-        button.size = SMALL;
-        button.kind = n == SUPPORT ? BLUE : GRAY;
-        clicks[n] = (Click){1 << 30, 1 << 30, n};
-        button.click = &clicks[n];
-        button.click_functions = &click_functions;
-        add_button(out, out, &button);
-    }
+typedef struct { void *drop; size_t size, align; void (*call[3])(const size_t *, const void *, void *, void *); } ClickFunctions;
+
+static void new_row(Box *out) { ((void (*)(Box *, const size_t *))functions[STORY_ROW].original)(out, (size_t[]){0, 8, 0}); } // An empty Vec.
+
+// Side by side, and below when there is no more room. The click stays in memory.
+static void add_to_row(Box *row, const char *id, const char *name, const char *icon, int kind, Click *click, size_t value, const ClickFunctions *click_functions) {
+    Button button;
+    Text label = text(name);
+    ((void (*)(void *, const char *, size_t, Text *))functions[NEW_BUTTON].original)(&button, id, strlen(id), &label);
+    button.icon = rustcord_icon(icon);
+    button.size = SMALL;
+    button.kind = kind;
+    *click = (Click){1 << 30, 1 << 30, value};
+    button.click = click;
+    button.click_functions = click_functions;
+    add_button(row, row, &button);
 }
 
-// Looks like the cards of Discord's settings.
-static void add_card(Section *page, void *app) {
+static void add_buttons(Section *section, size_t first, size_t end) {
+    static const ClickFunctions click_functions = {NULL, 8, 8, {on_button, on_button, on_button}};
+    static Click clicks[ACTIONS];
+    Box row;
+    Element element;
+    new_row(&row);
+    for (size_t n = first; n < end; n++)
+        add_to_row(&row, actions[n].id, actions[n == UPDATE && rustcord_is_updated() ? RESTART : n].name, actions[n].icon, n == SUPPORT || n == SAVE_PRESET ? BLUE : GRAY, &clicks[n], n, &click_functions);
+    box_to_element(&element, &row);
+    add_element(section, &element);
+}
+
+// Puts a section on something that looks like the cards of Discord's settings. The border can have a color, or -1.
+static void add_card(Section *page, Section *section, int color, void *app) {
     const uint64_t *now = theme(app);
-    const char *colors = (const char *)now[3] + (now[2] == 0 ? 0 : now[2] == 2 ? 0x10 : 0x70), *state = rustcord_update_state();
-    Section section = new_section("RustCord");
-    Box card, row;
+    const char *colors = (const char *)now[3] + (now[2] == 0 ? 0 : now[2] == 2 ? 0x10 : 0x70);
+    Box card;
     Element element;
     new_box(&card, &location);
     set_padding(&card, &card, pixels(16));
     set_corners(&card, &card, corner(2));
     add_border(&card, &card);
-    set_border(&card, &card, *(const uint32_t *)(colors + 0x1b4));
+    set_border(&card, &card, color < 0 ? *(const uint32_t *)(colors + 0x1b4) : (uint32_t)color << 8 | 0xff);
     set_background(&card, &card, *(const uint32_t *)(colors + 0xc0));
-    section.texts[0] = text("RustCord is free, and every plugin is for everyone. If you want to help, open a ticket on the RustCord server: gifts of 7 € or more get a custom badge, for life.");
-    if (state) section.texts[1] = text(state); // A badge after the name.
-    add_buttons(&row, 0, EDIT_CSS);
-    box_to_element(&element, &row);
-    add_element(&section, &element);
-    section_to_element(&element, &section);
+    section_to_element(&element, section);
     add_child(&card, &card, &element);
     box_to_element(&element, &card);
     add_element(page, &element);
+}
+
+static void add_preset(Section *page, const Preset *preset, Click clicks[2], void *app) {
+    static const ClickFunctions apply_functions = {NULL, 8, 8, {(void *)on_apply, (void *)on_apply, (void *)on_apply}}, delete_functions = {NULL, 8, 8, {(void *)on_delete, (void *)on_delete, (void *)on_delete}};
+    Section section = new_section(preset->name);
+    Box row;
+    Element element;
+    section.texts[0] = text(preset->content);
+    new_row(&row);
+    add_to_row(&row, preset->apply_id, "Apply", "UserCheck", BLUE, &clicks[0], (size_t)preset->name, &apply_functions);
+    add_to_row(&row, preset->delete_id, is_to_delete(preset->name) ? "Click Again to Delete" : "Delete", "Trash", GRAY, &clicks[1], (size_t)preset->name, &delete_functions);
+    box_to_element(&element, &row);
+    add_element(&section, &element);
+    add_card(page, &section, preset->color, app);
+}
+
+static void draw_presets(Section *page, void *app) {
+    static Click clicks[64][2];
+    const char *state = rustcord_preset_state();
+    size_t count;
+    const Preset *presets = rustcord_presets(&count);
+    Section start = new_section("Profile Presets");
+    Element element;
+    start.texts[0] = text("A preset is your whole profile: name, pronouns, about me, avatar, banner, colors, decoration, nameplate, effect and server tag. To rename one, rename its folder.");
+    if (state) start.texts[1] = text(state);
+    add_buttons(&start, SAVE_PRESET, ACTIONS);
+    section_to_element(&element, &start);
+    add_element(page, &element);
+    for (size_t n = 0; n < count && n < sizeof clicks / sizeof *clicks; n++) add_preset(page, &presets[n], clicks[n], app);
 }
 
 // The names are the description of a section that has nothing else.
@@ -334,14 +394,20 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context) 
         section_to_element(out, &section);
         return out;
     }
-    rustcord_count_seconds("rustcord-page", 0, window, (void *)context[0]); // To show what the check for updates finds.
-    Section page = new_section(NULL), buttons = new_section("Quick Actions"), switches = new_section("Settings");
+    rustcord_count_seconds("rustcord-page", 0, window, (void *)context[0]); // To show what happens, such as the end of the check for updates.
+    Section page = new_section(NULL), card = new_section("RustCord"), buttons = new_section("Quick Actions"), switches = new_section("Settings");
     Element element;
-    Box row;
-    add_card(&page, (void *)context[0]);
-    add_buttons(&row, EDIT_CSS, ACTIONS);
-    box_to_element(&element, &row);
-    add_element(&buttons, &element);
+    if (open_page == PRESETS_PAGE) {
+        draw_presets(&page, (void *)context[0]);
+        section_to_element(out, &page);
+        return out;
+    }
+    const char *state = rustcord_update_state();
+    card.texts[0] = text("RustCord is free, and every plugin is for everyone. If you want to help, open a ticket on the RustCord server: gifts of 7 € or more get a custom badge, for life.");
+    if (state) card.texts[1] = text(state); // A badge after the name.
+    add_buttons(&card, 0, EDIT_CSS);
+    add_card(&page, &card, -1, (void *)context[0]);
+    add_buttons(&buttons, EDIT_CSS, SAVE_PRESET);
     section_to_element(&element, &buttons);
     add_element(&page, &element);
     add_switches(&switches, 0, MESSAGE_LOGGER);
@@ -356,7 +422,7 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context) 
 // Discord has nothing to draw for our first page, so the second is open for the time of the call.
 static void *draw_page(void *out, int hash, char **view) {
     unsigned char *page = (unsigned char *)*view + page_offset, saved = *page;
-    if (saved == RUSTCORD_PAGE || saved == PLUGINS_PAGE) open_page = saved, *page = PLUGINS_PAGE;
+    if (is_ours(saved)) open_page = saved, *page = PLUGINS_PAGE;
     void *result = ((void *(*)(void *, int, char **))functions[DRAW_PAGE].original)(out, hash, view);
     *page = saved;
     open_page = 0;
@@ -364,17 +430,17 @@ static void *draw_page(void *out, int hash, char **view) {
 }
 
 static int is_drawn_by_view(void *host, int page, void *app) {
-    return (page & 0xff) == RUSTCORD_PAGE || (page & 0xff) == PLUGINS_PAGE || (((int (*)(void *, int, void *))functions[IS_DRAWN_BY_VIEW].original)(host, page, app) & 1);
+    return is_ours(page & 0xff) || (((int (*)(void *, int, void *))functions[IS_DRAWN_BY_VIEW].original)(host, page, app) & 1);
 }
 
 // Renames the group of the sidebar that holds our pages and gives them icons.
 static void add_section(void) {
-    static const unsigned char pages[] = {RUSTCORD_PAGE, PLUGINS_PAGE};
+    static const unsigned char pages[] = {RUSTCORD_PAGE, PLUGINS_PAGE, PRESETS_PAGE};
     static const char key[] = "USER_SETTINGS_STAFF_ONLY_SECTION";
     const uint16_t staff_icons[] = {rustcord_icon("Beaker"), rustcord_icon("Refresh"), rustcord_icon("StaffBadge"), rustcord_icon("Fire")};
-    const uint16_t icons[] = {rustcord_icon("Settings"), staff_icons[2], rustcord_icon("PuzzlePiece")};
+    const uint16_t icons[] = {rustcord_icon("UserCircle"), rustcord_icon("Settings"), staff_icons[2], rustcord_icon("PuzzlePiece")};
     char *table = rustcord_search(NULL, staff_icons, sizeof staff_icons);
-    if (table && staff_icons[0] != NO_ICON && icons[0] != NO_ICON && icons[2] != NO_ICON) rustcord_write(table + 2, icons, sizeof icons);
+    if (table && staff_icons[0] != NO_ICON && icons[0] != NO_ICON && icons[1] != NO_ICON && icons[3] != NO_ICON) rustcord_write(table, icons, sizeof icons);
     for (char *name = NULL; (name = rustcord_search(name, key, sizeof key - 1));) {
         uint64_t start[] = {(uint64_t)name, sizeof key - 1};
         for (uint64_t *group = NULL; (group = rustcord_search(group, start, sizeof start));) {

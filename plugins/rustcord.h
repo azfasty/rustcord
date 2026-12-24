@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 // The first three are on the RustCord page of the settings, the others on the Plugins page.
-enum { CUSTOM_CSS, BLOCK_ANALYTICS, AUTOMATIC_UPDATES, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, READ_ALL_NOTIFICATIONS, NO_F1, NEW_SESSIONS, PLUGINS };
+enum { CUSTOM_CSS, BLOCK_ANALYTICS, AUTOMATIC_UPDATES, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, READ_ALL_NOTIFICATIONS, NO_F1, NEW_SESSIONS, PROFILE_PRESETS, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
 
@@ -47,10 +47,13 @@ static inline uint64_t rustcord_user(const void *state) { return ((const uint64_
 // The accounts that are connected, from the thread of the window. They can only be used until it returns.
 typedef struct { char *at; uint64_t user; } Client;
 int rustcord_clients(void *app, Client clients[16]);
+// The account that a window shows. Returns 0 if there is none.
+int rustcord_shown_client(void *window, void *app, Client *client);
 // Asks something of Discord's server as an account, and returns 0 if it cannot. The JSON can be NULL. The answer comes
-// on another thread. Its status is 0 if there is none, and its message is why Discord refuses, or empty.
-enum { GET = 1, PATCH = 8 };
-typedef struct { int status; const char *json; size_t len; const char *message; } Answer;
+// on another thread. Its status is 0 if there is none, and its message is why Discord refuses, or empty. The account
+// can be asked for something else until the handler returns.
+enum { GET = 1, PUT = 3, PATCH = 8 };
+typedef struct { int status; const char *json; size_t len; const char *message; const Client *client; } Answer;
 typedef void (*AnswerHandler)(const Answer *answer, void *data);
 int rustcord_request(const Client *client, int method, const char *path, const char *json, AnswerHandler answer, void *data);
 // Shows a message at the top of Discord's window, once someone uses it. Errors are red and have their own icon.
@@ -60,6 +63,15 @@ int rustcord_is_showing(void); // If some are not shown yet.
 void rustcord_check_sessions(void *app);
 // Tells which device this is, when an account connects.
 void rustcord_know_session(const char *ready, size_t len);
+
+// The saved profiles. A list stays in memory after a new one replaces it, since Discord may still show its texts.
+typedef struct { const char *name, *content, *apply_id, *delete_id; int color; } Preset; // The color is -1 if there is none.
+const Preset *rustcord_presets(size_t *count);
+// What is being done, in a few words, or NULL. The three functions below then do nothing.
+const char *rustcord_preset_state(void);
+void rustcord_save_preset(void *window, void *app);
+void rustcord_apply_preset(const char *name, void *window, void *app);
+void rustcord_delete_preset(const char *name);
 
 // The path of a file of ~/.config/rustcord.
 void rustcord_path(char path[4096], const char *name);
