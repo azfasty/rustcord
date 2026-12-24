@@ -5,6 +5,7 @@
 int rustcord_enabled[PLUGINS] = {[MESSAGE_LOGGER] = 1};
 int rustcord_find(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; return 0; }
 void rustcord_replace(Function *list, int count) { (void)list, (void)count; }
+EventHandler rustcord_on(const char *event, EventHandler handler);
 void rustcord_missing(const char *plugin, const char *name) { (void)plugin, (void)name; abort(); }
 
 #define R RED_MARK
@@ -23,12 +24,20 @@ static void *fake_parse(void *out, const char *json, size_t len, void *a, void *
     (void)json, (void)len, (void)a, (void)b, (void)c;
     return out;
 }
-static Entry table[] = {
-    {"MESSAGE_CREATE", 14, fake}, {"MESSAGE_DELETE", 14, NULL}, {"MESSAGE_DELETE_BULK", 19, NULL}, {"MESSAGE_UPDATE", 14, fake},
+static void *never(void *out, void *state, Event *event, void *extra) { (void)out, (void)state, (void)event, (void)extra; abort(); }
+static struct { const char *name; size_t len; EventHandler handler; } table[] = {
+    {"MESSAGE_CREATE", 14, fake}, {"MESSAGE_DELETE", 14, never}, {"MESSAGE_DELETE_BULK", 19, never}, {"MESSAGE_UPDATE", 14, fake},
 };
+EventHandler rustcord_on(const char *event, EventHandler handler) {
+    int i = 0;
+    while (strcmp(table[i].name, event)) i++;
+    EventHandler before = table[i].handler;
+    table[i].handler = handler;
+    return before;
+}
 static void send(int i, const char *json) {
     Event event = {table[i].name, strlen(table[i].name), json, strlen(json)};
-    ((Entry *volatile)table)[i].handler(NULL, NULL, &event, NULL);
+    table[i].handler(NULL, NULL, &event, NULL);
     assert(event.name == table[i].name && event.json == json);
 }
 static void parse(const char *json) { parse_hook(NULL, json, strlen(json), NULL, NULL, NULL); }

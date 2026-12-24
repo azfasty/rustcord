@@ -21,8 +21,9 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [UNINDENT] = {"rustcord-unindent", "Unindent", "Removes the extra indentation of the code blocks you send."},
     [SEND_TIMESTAMPS] = {"rustcord-send-timestamps", "SendTimestamps", "Turns a time in backticks, such as `14:30`, into one that everyone sees in their own time zone."},
     [PLATFORM_VIEWER] = {"rustcord-platform-viewer", "PlatformViewer", "Shows next to names if people are on a computer, a phone, a browser, a console or a VR headset."},
+    [RELATIONSHIP_NOTIFIER] = {"rustcord-relationship-notifier", "RelationshipNotifier", "Tells you when a friend removes you, or when you are removed from a server or a group."},
 };
-int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1};
+int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1};
 
 enum { EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, VIEW_SOURCE, ACTIONS };
 static const struct { const char *id, *name, *description, *button; } actions[ACTIONS] = {

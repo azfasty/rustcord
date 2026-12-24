@@ -2,7 +2,7 @@
 #include <stddef.h>
 
 // The first two are on the RustCord page of the settings, the others on the Plugins page.
-enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, PLUGINS };
+enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
 
@@ -27,10 +27,18 @@ void *rustcord_called(const Function *function, size_t offset);
 void *rustcord_search(const void *previous, const void *bytes, size_t len);
 void rustcord_write(void *at, const void *bytes, size_t len);
 
+// What Discord's server tells: the name of the event, and its JSON.
+typedef struct { const char *name; size_t name_len; const char *json; size_t json_len; } Event;
+typedef void *(*EventHandler)(void *out, void *state, Event *event, void *extra);
+// Replaces what handles an event. Returns what did before, to be called next, or NULL if there is no such event.
+EventHandler rustcord_on(const char *event, EventHandler handler);
+
 // The path of a file of ~/.config/rustcord.
 void rustcord_path(char path[4096], const char *name);
 // Runs a shell command, where $0 is the argument.
 void rustcord_run(const char *command, const char *argument);
+// Shows a notification of the desktop.
+void rustcord_notify(const char *text);
 // Downloads the list of badges again, in the background.
 void rustcord_refresh_badges(void);
 // The names of a group of supporters, from the same list, or NULL. To be freed.
@@ -46,4 +54,5 @@ void rustcord_start_no_reply_mention(void);
 void rustcord_start_clear_urls(void);
 void rustcord_start_anonymise_file_names(void);
 void rustcord_start_platform_viewer(void);
+void rustcord_start_relationship_notifier(void);
 #pragma GCC visibility pop

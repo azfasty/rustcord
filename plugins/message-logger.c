@@ -21,10 +21,7 @@
 #define GRAY_MARK "\xe2\x80\x86\xe2\x80\x85" // U+2006, U+2005
 #define MAX_HISTORY 4000
 
-typedef struct { const char *name; size_t name_len; const char *json; size_t json_len; } Event;
-typedef void *(*Handler)(void *out, void *state, Event *event, void *extra);
-
-static Handler on_update, on_delete, on_delete_bulk;
+static EventHandler on_update, on_delete, on_delete_bulk;
 static _Thread_local int rewriting; // Phoenix parses our own edits too: they must not be remembered.
 static _Thread_local enum { RECEIVED, EDIT, DELETE } sending; // Set by our buttons.
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -560,50 +557,11 @@ _Static_assert(sizeof(Function) == 40 && offsetof(Function, original) == 32, "us
     "mov %rax, %rcx\nmov %r10, %r8\njmp *rustcord_functions+32+40*" #n "(%rip)\n"
 __asm__(".text\n" HOOK("rustcord_shape_text", 0) HOOK("rustcord_shape_line", 1));
 
-static int is_name(struct dl_phdr_info *info, const char *p, const char *name) {
-    for (int i = 0; i < info->dlpi_phnum; i++) {
-        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        uintptr_t start = info->dlpi_addr + ph->p_vaddr;
-        if (ph->p_type == PT_LOAD && (uintptr_t)p >= start && (uintptr_t)p + strlen(name) <= start + ph->p_memsz)
-            return !memcmp(p, name, strlen(name));
-    }
-    return 0;
-}
-
-typedef struct { const char *name; size_t len; Handler handler; } Entry;
-
-__attribute__((no_sanitize("address"))) // Scanning memory is the point.
-static int hook(struct dl_phdr_info *info, size_t size, void *done) {
-    (void)size;
-    for (int i = 0; i < info->dlpi_phnum && !*(int *)done; i++) {
-        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
-        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
-        uintptr_t *p = (uintptr_t *)((info->dlpi_addr + ph->p_vaddr + 7) & ~7ul);
-        uintptr_t *end = (uintptr_t *)(info->dlpi_addr + ph->p_vaddr + ph->p_filesz);
-        for (; p + 12 <= end; p++) {
-            Entry *entry = (Entry *)p; // CREATE, DELETE, DELETE_BULK, UPDATE
-            if (entry[0].len != 14 || entry[1].len != 14 || entry[2].len != 19 || entry[3].len != 14) continue;
-            if (!is_name(info, entry[0].name, "MESSAGE_CREATE") || !is_name(info, entry[1].name, "MESSAGE_DELETE") ||
-                !is_name(info, entry[3].name, "MESSAGE_UPDATE")) continue;
-            uintptr_t page = sysconf(_SC_PAGESIZE), first = (uintptr_t)p & -page;
-            if (mprotect((void *)first, (uintptr_t)(entry + 4) - first, PROT_READ | PROT_WRITE)) return 1;
-            on_update = entry[3].handler;
-            on_delete = entry[1].handler;
-            on_delete_bulk = entry[2].handler;
-            entry[1].handler = delete_hook;
-            entry[2].handler = bulk_hook;
-            entry[3].handler = update_hook;
-            *(int *)done = 1;
-            break;
-        }
-    }
-    return 1; // The first object is the main program.
-}
-
 void rustcord_start_message_logger(void) {
-    int done = 0;
-    dl_iterate_phdr(hook, &done);
-    if (!done) { rustcord_missing("MessageLogger", "table of events"); return; }
+    on_delete = rustcord_on("MESSAGE_DELETE", delete_hook);
+    on_delete_bulk = rustcord_on("MESSAGE_DELETE_BULK", bulk_hook);
+    on_update = rustcord_on("MESSAGE_UPDATE", update_hook);
+    if (!on_delete || !on_delete_bulk || !on_update) { rustcord_missing("MessageLogger", "table of events"); return; }
     // Works without the menus or the colors too.
     rustcord_find("MessageLogger", rustcord_functions, FUNCTIONS);
     rustcord_replace(rustcord_functions, FUNCTIONS);

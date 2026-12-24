@@ -1,5 +1,6 @@
 #include "../plugins/rustcord.c"
 #include <assert.h>
+#include <sys/stat.h>
 
 const char *__asan_default_options(void) { return "intercept_memmem=0"; } // It reads the whole program.
 void rustcord_start_settings(void) {}
@@ -12,6 +13,7 @@ void rustcord_start_no_reply_mention(void) {}
 void rustcord_start_clear_urls(void) {}
 void rustcord_start_anonymise_file_names(void) {}
 void rustcord_start_platform_viewer(void) {}
+void rustcord_start_relationship_notifier(void) {}
 
 // Functions to find: each adds a number to its argument.
 #define ADD(name, n) \
@@ -25,6 +27,14 @@ extern void *callee;
 __asm__(".text\n.globl caller\n.type caller, @function\ncaller:\nnop\ncall *callee(%rip)\nlea callee(%rip), %rdi\njmp *callee(%rip)\n.data\n.globl callee\ncallee: .quad twin\n.text\n");
 
 static size_t hook_one(size_t), hook_two(size_t);
+
+// A table of events like Discord's, between other data.
+static void *created(void *out, void *state, Event *event, void *extra) { (void)state, (void)event, (void)extra; return out; }
+static void *new_handler(void *out, void *state, Event *event, void *extra) { (void)out, (void)state, (void)event; return extra; }
+static struct { Entry before, entries[7]; const char *after[3]; } table = {
+    {"some/file.rs", 12, (EventHandler)5}, {{"FIRST", 5, created}, {"READY", 5, created}, {"MESSAGE_CREATE", 14, created}, {"MESSAGE_DELETE", 14, created},
+        {"MESSAGE_DELETE_BULK", 19, created}, {"MESSAGE_UPDATE", 14, created}, {"LAST", 4, created}}, {"not_an_event", (const char *)12, "x"},
+};
 static const Function list[] = {
     {"one", "53 48 81 ec ?? ?? ?? ?? 48 8d 47 11", hook_one, 0, NULL},
     {"two", "53 48 81 ec ?? ?? ?? ?? 48 8d 47 22", hook_two, 19, NULL},
@@ -80,5 +90,27 @@ int main(void) {
     setenv("HOME", "/h", 1);
     rustcord_path(path, "x");
     assert(!strcmp(path, "/h/.config/rustcord/x"));
+
+    // Events, up to both ends of the table.
+    const char *const names[] = {"FIRST", "LAST", "MESSAGE_DELETE_BULK", "READY"};
+    for (int i = 0; i < 4; i++) assert(rustcord_on(names[i], new_handler) == created && rustcord_on(names[i], new_handler) == new_handler);
+    assert(!rustcord_on("some/file.rs", new_handler) && !rustcord_on("not_an_event", new_handler) && !rustcord_on("MESSAGE", new_handler) && !rustcord_on("", new_handler));
+    int changed = 0;
+    for (int i = 0; i < 7; i++) changed += ((volatile Entry *)table.entries)[i].handler == new_handler;
+    assert(changed == 4 && table.before.handler == (EventHandler)5);
+
+    // Notifications can have HTML tags, but names must not become some.
+    char folder[] = "/tmp/rustcord-test-XXXXXX", told[256] = {0};
+    assert(mkdtemp(folder) && !chdir(folder));
+    FILE *file = fopen("notify-send", "w");
+    fputs("#!/bin/sh\nprintf '%s|' \"$@\" > new; mv new told\n", file);
+    assert(!fclose(file) && !chmod("notify-send", 0700));
+    snprintf(path, sizeof path, "%s:%s", folder, getenv("PATH"));
+    setenv("PATH", path, 1);
+    rustcord_notify("-a <b>\"$HOME\" & `x`\n\\");
+    for (int i = 0; i < 500 && access("told", R_OK); i++) usleep(10000);
+    file = fopen("told", "r");
+    assert(file && fread(told, 1, sizeof told - 1, file) && !strcmp(told, "-a|RustCord|RustCord|-a &lt;b>\"$HOME\" &amp; `x`\n\\|"));
+    fclose(file), unlink("told"), unlink("notify-send"), rmdir(folder);
     puts("TEST_RUSTCORD_OK");
 }

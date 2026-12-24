@@ -98,6 +98,7 @@ RustCord downloads this list from GitHub when Discord starts, and again at most 
 | Unindent | off | Removes the extra indentation of the code blocks you send |
 | SendTimestamps | off | Turns a time in backticks, such as `14:30`, into one that everyone sees in their own time zone |
 | PlatformViewer | on | Shows next to names if people are on a computer, a phone, a browser, a console or a VR headset. The color of each icon is their status there |
+| RelationshipNotifier | on | Sends a notification when a friend removes you, or when you are removed from a server or a group. If Discord was closed, it tells you when it starts |
 
 ### MessageLogger
 
@@ -112,6 +113,7 @@ Logs are lost when Discord closes. Edits of your own messages and of bots are no
 
 - ClearURLs, Unindent and SendTimestamps do not change the messages you edit.
 - AnonymiseFileNames hides the name from other people, not from Discord.
+- RelationshipNotifier needs `notify-send`. It keeps the names of your friends, servers and groups in `~/.config/rustcord`, only on your computer. It cannot know what you remove from another device, so it tells you that too.
 
 ## How it works
 

@@ -163,6 +163,54 @@ void rustcord_write(void *at, const void *bytes, size_t len) {
     if (!mprotect((void *)first, (uintptr_t)at + len - first, PROT_READ | PROT_WRITE)) memcpy(at, bytes, len);
 }
 
+// Discord's table of events, found by four that follow each other.
+typedef struct { const char *name; size_t len; EventHandler handler; } Entry;
+static struct dl_phdr_info program;
+static Entry *events;
+
+__attribute__((no_sanitize("address")))
+static int is_event(const Entry *entry) {
+    for (int i = 0; i < program.dlpi_phnum && entry->len > 2 && entry->len < 64; i++) {
+        const ElfW(Phdr) *ph = &program.dlpi_phdr[i];
+        uintptr_t start = program.dlpi_addr + ph->p_vaddr, name = (uintptr_t)entry->name;
+        if (ph->p_type == PT_LOAD && name >= start && name + entry->len <= start + ph->p_memsz)
+            return strspn(entry->name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") >= entry->len;
+    }
+    return 0;
+}
+
+__attribute__((no_sanitize("address")))
+static int is_named(const Entry *entry, const char *name) { return entry->len == strlen(name) && is_event(entry) && !memcmp(entry->name, name, entry->len); }
+
+__attribute__((no_sanitize("address")))
+static int find_events(struct dl_phdr_info *info, size_t size, void *data) {
+    (void)size, (void)data;
+    program = *info;
+    for (int i = 0; i < info->dlpi_phnum && !events; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
+        uintptr_t at = (info->dlpi_addr + ph->p_vaddr + 7) & ~7ul, end = info->dlpi_addr + ph->p_vaddr + ph->p_filesz;
+        for (; at + 4 * sizeof(Entry) <= end && !events; at += 8) {
+            Entry *entry = (Entry *)at;
+            if (is_named(entry, "MESSAGE_CREATE") && is_named(entry + 1, "MESSAGE_DELETE") && is_named(entry + 2, "MESSAGE_DELETE_BULK") && is_named(entry + 3, "MESSAGE_UPDATE")) events = entry;
+        }
+    }
+    return 1; // The first object is the main program.
+}
+
+__attribute__((no_sanitize("address")))
+EventHandler rustcord_on(const char *event, EventHandler handler) {
+    if (!events) dl_iterate_phdr(find_events, NULL);
+    for (int step = -1; events && step < 2; step += 2)
+        for (Entry *entry = events; is_event(entry); entry += step) {
+            if (!is_named(entry, event)) continue;
+            EventHandler before = entry->handler;
+            rustcord_write(&entry->handler, &handler, sizeof handler);
+            return before;
+        }
+    return NULL;
+}
+
 void rustcord_path(char path[4096], const char *name) {
     const char *config = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
     if (config && *config) snprintf(path, 4096, "%s/rustcord/%s", config, name);
@@ -173,6 +221,20 @@ void rustcord_run(const char *command, const char *argument) {
     char *const arguments[] = {"sh", "-c", (char *)command, (char *)argument, NULL};
     pid_t pid;
     if (!posix_spawnp(&pid, "sh", NULL, NULL, arguments, environ)) waitpid(pid, NULL, 0);
+}
+
+void rustcord_notify(const char *text) {
+    char *safe = NULL; // Notifications can have a few HTML tags.
+    size_t len;
+    FILE *out = open_memstream(&safe, &len);
+    if (!out) return;
+    for (; *text; text++) {
+        if (*text == '&') fputs("&amp;", out);
+        else if (*text == '<') fputs("&lt;", out);
+        else fputc(*text, out);
+    }
+    if (!fclose(out)) rustcord_run("notify-send -a RustCord RustCord \"$0\" &", safe);
+    free(safe);
 }
 
 __attribute__((constructor)) static void start(void) {
@@ -193,7 +255,8 @@ __attribute__((constructor)) static void start(void) {
     rustcord_start_clear_urls();
     rustcord_start_anonymise_file_names();
     rustcord_start_platform_viewer();
+    rustcord_start_relationship_notifier();
     if (!*broken) { fputs("RustCord: ready\n", stderr); return; }
     snprintf(text, sizeof text, "Discord changed. These do not fully work until RustCord is updated: %s.", broken);
-    rustcord_run("notify-send -a RustCord RustCord \"$0\" &", text);
+    rustcord_notify(text);
 }
