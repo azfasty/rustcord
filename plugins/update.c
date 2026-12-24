@@ -7,16 +7,17 @@
 #include <unistd.h>
 #include "rustcord.h"
 
-// What update.sh returns, then the states of the button.
+// What update.sh returns, then what else the settings can show.
 enum { UPDATED, UP_TO_DATE, UNREACHABLE, FAILED, NOT_FROM_GITHUB, CHECKING, IDLE };
-static const char *const texts[] = {
+static const char *const names[] = {
+    [UPDATED] = "Updated", [UP_TO_DATE] = "Up to date", [UNREACHABLE] = "GitHub did not answer", [FAILED] = "Update failed", [NOT_FROM_GITHUB] = "Not from GitHub",
+    [CHECKING] = "Checking", [IDLE] = NULL};
+static const char *const texts[] = { // Of the notifications.
     [UPDATED] = "RustCord was updated. Restart Discord to use the new version.",
     [UP_TO_DATE] = "RustCord is up to date.",
     [UNREACHABLE] = "GitHub did not answer. Try again later.",
     [FAILED] = "There is a new version of RustCord, but it could not be installed.",
     [NOT_FROM_GITHUB] = "This version of RustCord is not from GitHub, so it does not update itself.",
-    [CHECKING] = "Looking for a new version...",
-    [IDLE] = "Installs the last version of RustCord from GitHub.",
 };
 static _Atomic int state = IDLE;
 static int at_start = UNREACHABLE;
@@ -60,7 +61,7 @@ static void start(void *(*function)(void *)) {
     if (!pthread_create(&thread, NULL, function, NULL)) pthread_detach(thread);
 }
 
-const char *rustcord_update_text(void) { return texts[state]; }
+const char *rustcord_update_state(void) { return names[state]; }
 int rustcord_is_updated(void) { return state == UPDATED; }
 
 void rustcord_check_for_updates(void) {

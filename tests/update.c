@@ -16,7 +16,7 @@ void rustcord_restart(void) { restarts++; }
 static const char *check_with(int status) {
     answer = status, *told = 0;
     check(NULL);
-    assert(!strcmp(told, rustcord_update_text()));
+    assert(!strcmp(told, texts[state]) && rustcord_update_state());
     return told;
 }
 
@@ -31,11 +31,11 @@ int main(void) {
     assert(update_now() == NOT_FROM_GITHUB && !runs);
     fclose(fopen(path, "w"));
 
-    assert(strstr(rustcord_update_text(), "GitHub") && !rustcord_is_updated());
+    assert(!rustcord_update_state() && !rustcord_is_updated());
     assert(strstr(check_with(1), "up to date") && strstr(check_with(2), "did not answer") && strstr(check_with(3), "could not") && strstr(check_with(4), "not from GitHub"));
     assert(strstr(check_with(-1), "could not") && strstr(check_with(127), "could not") && runs == 6 && !rustcord_is_updated());
     // Discord only restarts when the notification or the button is clicked.
-    assert(strstr(check_with(0), "Restart Discord") && rustcord_is_updated() && !restarts);
+    assert(strstr(check_with(0), "Restart Discord") && !strcmp(rustcord_update_state(), "Updated") && rustcord_is_updated() && !restarts);
     rustcord_check_for_updates();
     assert(restarts == 1 && runs == 7);
     clicked = 0;

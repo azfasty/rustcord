@@ -56,8 +56,8 @@ int64_t rustcord_count_seconds(const char *id, int64_t since, void *window, void
 void rustcord_restart(void);
 // Installs a new version of RustCord if there is one, in the background. Once that is done, restarts Discord.
 void rustcord_check_for_updates(void);
-// What the last check found, and if there is a new version that waits for a restart.
-const char *rustcord_update_text(void);
+// What the last check found, in a few words, or NULL, and if there is a new version that waits for a restart.
+const char *rustcord_update_state(void);
 int rustcord_is_updated(void);
 // The plugins that were added since the last start, as text for Discord's window of news, or NULL. To be freed.
 char *rustcord_news(void);

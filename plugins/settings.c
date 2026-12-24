@@ -29,15 +29,16 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
 int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [AUTOMATIC_UPDATES] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1, [NO_F1] = 1};
 static int is_new[PLUGINS]; // Added since the last start.
 
-enum { UPDATE, EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, SUPPORT, VIEW_SOURCE, ACTIONS };
-static const struct { const char *id, *name, *description, *button; } actions[ACTIONS] = {
-    [UPDATE] = {"rustcord-update", "Updates", NULL, "Check for Updates"},
-    [EDIT_CSS] = {"rustcord-edit-css", "QuickCSS", "Change the colors of Discord with the variables of its themes.", "Edit QuickCSS"},
-    [OPEN_FOLDER] = {"rustcord-open-folder", "Settings folder", "Where RustCord keeps your choices and your QuickCSS.", "Open Settings Folder"},
-    [REFRESH_BADGES] = {"rustcord-refresh-badges", "Badges", "Downloads the badges of profiles again, to see a new one now.", "Refresh Badges"},
-    [RESTART] = {"rustcord-restart", "Restart", "Quits Discord and opens it again.", "Restart Discord"},
-    [SUPPORT] = {"rustcord-support", "Support RustCord", "Gifts of 7 € or more get a custom badge, for life. Open a ticket on the RustCord server.", "Join Server"},
-    [VIEW_SOURCE] = {"rustcord-view-source", "Source code", "RustCord is free software.", "View Source Code"},
+// The first three are on the card at the top of the page.
+enum { SUPPORT, UPDATE, VIEW_SOURCE, EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, ACTIONS };
+static const struct { const char *id, *name, *icon; } actions[ACTIONS] = {
+    [SUPPORT] = {"rustcord-support", "Support RustCord", "Heart"},
+    [UPDATE] = {"rustcord-update", "Check for Updates", "Download"},
+    [VIEW_SOURCE] = {"rustcord-view-source", "View Source Code", "AngleBrackets"},
+    [EDIT_CSS] = {"rustcord-edit-css", "Edit QuickCSS", "PaintbrushThin"},
+    [OPEN_FOLDER] = {"rustcord-open-folder", "Open Settings Folder", "Folder"},
+    [REFRESH_BADGES] = {"rustcord-refresh-badges", "Refresh Badges", "Badge"},
+    [RESTART] = {"rustcord-restart", "Restart Discord", "Refresh"},
 };
 
 static void *title(void *out, int page);
@@ -46,7 +47,7 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context);
 static void *draw_page(void *out, int hash, char **view);
 static int is_drawn_by_view(void *host, int page, void *app);
 
-enum { TITLE, IS_VISIBLE, DRAW, DRAW_PAGE, IS_DRAWN_BY_VIEW, NEW_SWITCH, NEW_BUTTON, NEW_ROW, ROW_USER, SWITCH_ELEMENT, SECTION_USER, ADD_ELEMENT, OTHER_ADD_ELEMENT, REDRAW, FUNCTIONS };
+enum { TITLE, IS_VISIBLE, DRAW, DRAW_PAGE, IS_DRAWN_BY_VIEW, NEW_SWITCH, NEW_BUTTON, STORY_CARD, STORY_ROW, STORY_BUTTON, STORY_BOX, SWITCH_ELEMENT, SECTION_USER, ADD_ELEMENT, OTHER_ADD_ELEMENT, REDRAW, FUNCTIONS };
 // To a list, such as the start of a section. Discord has it twice.
 #define ADD \
         "41 57 41 56 53 48 89 f3 49 89 fe 4c 8b 3e 31 f6 4d 85 ff 40 0f 95 c6 ff 15 ?? ?? ?? ?? 49 8b 46 10 4d 85 ff " \
@@ -74,12 +75,35 @@ static Function functions[FUNCTIONS] = {
         "55 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 48 89 fb c6 44 24 10 18 48 89 74 24 18 48 89 54 24 20", NULL, 0, NULL},
     [NEW_BUTTON] = {"new button",
         "48 89 f8 48 8b 79 10 48 89 b8 f0 01 00 00 0f 10 01 0f 11 80 e0 01 00 00", NULL, 0, NULL},
-    [NEW_ROW] = {"new row with a button",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 cf 49 89 d6 48 89 f3 49 89 fc 48 8d 35 ?? ?? ?? ?? "
-        "48 8d bc 24 98 01 00 00 ff 15 ?? ?? ?? ?? bf 0c 00 00 00", NULL, 0, NULL},
-    [ROW_USER] = {"row to element",
-        "41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 d6 48 89 fb 80 3e ff 74 ?? 49 89 cf 4c 8d 64 24 28 4c "
-        "89 e7 e8 ?? ?? ?? ?? 4c 8d 6c 24 08 4c 89 ef 4c 89 e6 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+    [STORY_CARD] = {"card",
+        "55 41 57 41 56 41 54 53 48 81 ec 10 08 00 00 49 89 cf 48 89 d3 49 89 fe 48 89 54 24 30 48 89 4c 24 38 4c 89 "
+        "cf ff 15 ?? ?? ?? ?? 48 8b 48 10 48 8b 50 18 48 85 c9 74 ?? 83 f9 01 f0 48 ff 02 7e ?? 48 8b 70 20 48 83 fe "
+        "ff 74 ?? 48 8b 78 28 48 85 f6 74 ?? 83 fe 02 f0 48 ff 07 7f ?? 0f 0b 4c 8b 40 30 48 8b 40 38 48 89 0c 24 48 "
+        "89 54 24 08 48 89 74 24 10 48 89 7c 24 18 4c 89 44 24 20 48 89 44 24 28 48 8d 35 ?? ?? ?? ?? 48 8d 7c 24 40 "
+        "ff 15 ?? ?? ?? ?? 48 8d 3d ?? ?? ?? ?? ff 15 ?? ?? ?? ?? f3 0f 59 05 ?? ?? ?? ?? 48 8d bc 24 b0 04 00 00 48 "
+        "8d 74 24 40 ff 15 ?? ?? ?? ?? bf 10 00 00 00 ff 15 ?? ?? ?? ?? 48 8d 7c 24 40 48 8d b4 24 b0 04 00 00 ff 15 "
+        "?? ?? ?? ?? 48 8d bc 24 b0 04 00 00 48 8d 74 24 40 ff 15 ?? ?? ?? ?? 48 8d 7c 24 40 48 8d b4 24 b0 04 00 00 "
+        "ff 15 ?? ?? ?? ?? bf 0c 00 00 00 ff 15 ?? ?? ?? ?? 48 8d bc 24 b0 04 00 00 48 8d 74 24 40 ff 15 ?? ?? ?? ?? "
+        "bf 02 00 00 00 ff 15 ?? ?? ?? ?? 48 8d 7c 24 40 48 8d b4 24 b0 04 00 00 ff 15 ?? ?? ?? ?? 48 8d bc 24 b0 04 "
+        "00 00 48 8d 74 24 40 ff 15 ?? ?? ?? ?? 48 8b 0c 24 48 8b 44 24 08 48 85 c9 74 ?? 83 f9 02 75 ?? 48 83 c0 10 "
+        "eb ?? 48 83 c0 70 8b 90 b4 01 00 00 48 8d 7c 24 40 48 8d b4 24 b0 04 00 00 ff 15 ?? ?? ?? ?? 48 8b 0c 24 48 "
+        "8b 44 24 08 48 85 c9 74 ?? 83 f9 02 75 ?? 48 83 c0 10 eb ?? 48 83 c0 70 8b 90 c0 00 00 00 48 8d bc 24 b0 04 "
+        "00 00 48 8d 74 24 40 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+    [STORY_ROW] = {"row of buttons",
+        "41 56 53 48 81 ec 18 01 00 00 48 89 f3 49 89 fe 48 8d 35 ?? ?? ?? ?? 48 8d 7c 24 08 ff 15 ?? ?? ?? ?? 48 8d "
+        "bc 24 90 00 00 00 48 8d 74 24 08 ff 15 ?? ?? ?? ?? 48 8d 7c 24 08 48 8d b4 24 90 00 00 00 ff 15 ?? ?? ?? ?? "
+        "bf 08 00 00 00 ff 15 ?? ?? ?? ?? 48 8d bc 24 90 00 00 00", NULL, 0, NULL},
+    [STORY_BUTTON] = {"button in a box",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec 48 07 00 00 44 89 cd 4d 89 c6 49 89 cf 49 89 d4 49 89 f5 48 89 fb 48 "
+        "8d 35 ?? ?? ?? ?? 48 89 e7 ff 15 ?? ?? ?? ?? 48 8d bc 24 88 00 00 00 4c 89 ee 4c 89 e2 4c 89 f9 4d 89 f0 ff "
+        "15 ?? ?? ?? ?? 48 8d b4 24 88 00 00 00 c6 86 57 03 00 00 00 4c 8d b4 24 e8 03 00 00 ba 60 03 00 00 4c 89 f7 "
+        "ff 15 ?? ?? ?? ?? 40 0f b6 d5 48 8d bc 24 88 00 00 00 4c 89 f6 ff 15 ?? ?? ?? ?? 4c 8d b4 24 e8 03 00 00 48 "
+        "89 e6 48 8d 94 24 88 00 00 00 4c 89 f7 ff 15 ?? ?? ?? ?? 48 89 df 4c 89 f6 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+    [STORY_BOX] = {"element in a box",
+        "41 56 53 48 81 ec d8 05 00 00 49 89 f6 48 89 fb 48 8d 35 ?? ?? ?? ?? 48 8d bc 24 90 00 00 00 ff 15 ?? ?? ?? "
+        "?? 48 8d bc 24 30 03 00 00 48 8d b4 24 90 00 00 00 ff 15 ?? ?? ?? ?? 48 8d bc 24 90 00 00 00 48 8d b4 24 30 "
+        "03 00 00 ff 15 ?? ?? ?? ?? 41 0f 10 06 41 0f 10 4e 10 48 8d 94 24 30 03 00 00 0f 29 4a 10 0f 29 02 48 8d 7c "
+        "24 08 48 8d b4 24 90 00 00 00 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
     [SWITCH_ELEMENT] = {"switch to element",
         "53 48 81 ec ?? ?? ?? ?? 48 89 fb 48 8d 7c 24 10 ba 60 02 00 00 ff 15 ?? ?? ?? ?? c7 84 24 ?? 05 00 00 00 00 "
         "00 00 48 c7 84 24 70 02 00 00 02 00 00 00 0f 57 c0 0f 11 84 24 ?? 05 00 00 48 c7 04 24 00 00 00 00 c6 84 24 "
@@ -100,19 +124,28 @@ static Function functions[FUNCTIONS] = {
 };
 // Discord's numbers for its pages. Ours take the place of two, and are drawn by the code of the second.
 enum { RUSTCORD_PAGE = 0x17, PLUGINS_PAGE = 0x19 };
+enum { SMALL = 1, BLUE = 0, GRAY }; // The size and the kinds of buttons.
 
 // Rust values, as Phoenix lays them out.
 typedef struct { uint64_t tag; const char *at; size_t len; } Text; // A static SharedString.
 typedef struct { size_t strong, weak, value; } Click; // An Rc<dyn Fn>.
 typedef struct { uint64_t unknown[0x98 / 8]; Text label, description; uint64_t rest[0x180 / 8]; const void *click, *click_functions; uint64_t checked; } Switch;
-typedef struct { uint64_t element[0x2e8 / 8]; const void *click, *click_functions; uint64_t rest[0x68 / 8]; } Button;
+typedef struct { uint64_t element[0x2e8 / 8]; const void *click, *click_functions; uint64_t rest[0x40 / 8]; uint16_t unknown, icon; char more[0x14]; unsigned char size, others[6], kind; uint64_t last; } Button;
 typedef struct { uint64_t words[4]; } Element;
+typedef struct { uint64_t words[0x88 / 8]; } Box; // A div.
 typedef struct { size_t capacity; const void *children; size_t len; Text title, texts[2]; const void *location; uint64_t unknown[4], style; } Section;
-_Static_assert(sizeof(Switch) == 0x260 && offsetof(Switch, click) == 0x248 && sizeof(Button) == 0x360 && sizeof(Section) == 0x90, "Phoenix's sizes");
+_Static_assert(sizeof(Switch) == 0x260 && offsetof(Switch, click) == 0x248 && offsetof(Button, icon) == 0x33a && offsetof(Button, kind) == 0x357 && sizeof(Button) == 0x360 && sizeof(Section) == 0x90, "Phoenix's sizes");
 
 static uint32_t view_id[2];
 static int open_page, page_offset;
-static void (*row_to_element)(Element *out, void *row), (*section_to_element)(void *out, Section *section);
+static void (*section_to_element)(void *out, Section *section);
+// What Discord makes boxes with. Each one changes a box, and writes it to its first argument.
+static void (*new_box)(Box *out, const void *location), (*add_border)(Box *out, Box *box);
+static void (*set_padding)(Box *out, Box *box, float size), (*set_corners)(Box *out, Box *box, float size);
+static void (*set_border)(Box *out, Box *box, uint32_t color), (*set_background)(Box *out, Box *box, uint32_t color);
+static void (*add_button)(Box *out, Box *box, Button *button), (*add_child)(Box *out, Box *box, Element *element), (*box_to_element)(void *out, Box *box);
+static float (*pixels)(unsigned char size), (*corner)(unsigned char size); // With the zoom of the window.
+static const uint64_t *(*theme)(void *app);
 
 static void save(void) {
     char path[4096];
@@ -208,8 +241,9 @@ static int is_visible(unsigned char page, size_t flags) {
 
 static Text text(const char *string) { return (Text){0x18, string, strlen(string)}; }
 
+static const struct { const char *file; size_t len; uint32_t line, column; } location = {"rustcord", 8, 1, 1}; // Discord wants one.
+
 static Section new_section(const char *name) {
-    static const struct { const char *file; size_t len; uint32_t line, column; } location = {"rustcord", 8, 1, 1};
     const Text none = {0xff, NULL, 0};
     return (Section){0, (void *)8, 0, name ? text(name) : none, {none, none}, &location, {0}, 3};
 }
@@ -233,24 +267,47 @@ static void add_switches(Section *section, size_t first, size_t end) {
     }
 }
 
-static void add_buttons(Section *section) {
+// Side by side, and below when there is no more room.
+static void add_buttons(Box *out, size_t first, size_t end) {
     static const struct { void *drop; size_t size, align; void (*call[3])(const size_t *, const void *, void *, void *); } click_functions = {NULL, 8, 8, {on_button, on_button, on_button}};
     static Click clicks[ACTIONS];
-    for (size_t n = 0; n < ACTIONS; n++) {
+    ((void (*)(Box *, const size_t *))functions[STORY_ROW].original)(out, (size_t[]){0, 8, 0}); // An empty Vec.
+    for (size_t n = first; n < end; n++) {
         Button button;
-        uint64_t row[0x88 / 8];
-        Element element;
-        Text name = text(actions[n].name), description = text(n == UPDATE ? rustcord_update_text() : actions[n].description);
-        Text label = text(n == UPDATE && rustcord_is_updated() ? actions[RESTART].button : actions[n].button);
+        Text label = text(actions[n == UPDATE && rustcord_is_updated() ? RESTART : n].name);
         ((void (*)(void *, const char *, size_t, Text *))functions[NEW_BUTTON].original)(&button, actions[n].id, strlen(actions[n].id), &label);
-        ((char *)&button)[0x357] = 1; // The size, as in Discord's pages.
+        button.icon = rustcord_icon(actions[n].icon);
+        button.size = SMALL;
+        button.kind = n == SUPPORT ? BLUE : GRAY;
         clicks[n] = (Click){1 << 30, 1 << 30, n};
         button.click = &clicks[n];
         button.click_functions = &click_functions;
-        ((void (*)(void *, Text *, Text *, Button *))functions[NEW_ROW].original)(row, &name, &description, &button);
-        row_to_element(&element, row);
-        add_element(section, &element);
+        add_button(out, out, &button);
     }
+}
+
+// Looks like the cards of Discord's settings.
+static void add_card(Section *page, void *app) {
+    const uint64_t *now = theme(app);
+    const char *colors = (const char *)now[3] + (now[2] == 0 ? 0 : now[2] == 2 ? 0x10 : 0x70), *state = rustcord_update_state();
+    Section section = new_section("RustCord");
+    Box card, row;
+    Element element;
+    new_box(&card, &location);
+    set_padding(&card, &card, pixels(16));
+    set_corners(&card, &card, corner(2));
+    add_border(&card, &card);
+    set_border(&card, &card, *(const uint32_t *)(colors + 0x1b4));
+    set_background(&card, &card, *(const uint32_t *)(colors + 0xc0));
+    section.texts[0] = text("RustCord is free, and every plugin is for everyone. If you want to help, open a ticket on the RustCord server: gifts of 7 € or more get a custom badge, for life.");
+    if (state) section.texts[1] = text(state); // A badge after the name.
+    add_buttons(&row, 0, EDIT_CSS);
+    box_to_element(&element, &row);
+    add_element(&section, &element);
+    section_to_element(&element, &section);
+    add_child(&card, &card, &element);
+    box_to_element(&element, &card);
+    add_element(page, &element);
 }
 
 // The names are the description of a section that has nothing else.
@@ -279,7 +336,11 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context) 
     rustcord_count_seconds("rustcord-page", 0, window, (void *)context[0]); // To show what the check for updates finds.
     Section page = new_section(NULL), buttons = new_section("Quick Actions"), switches = new_section("Settings");
     Element element;
-    add_buttons(&buttons);
+    Box row;
+    add_card(&page, (void *)context[0]);
+    add_buttons(&row, EDIT_CSS, ACTIONS);
+    box_to_element(&element, &row);
+    add_element(&buttons, &element);
     section_to_element(&element, &buttons);
     add_element(&page, &element);
     add_switches(&switches, 0, MESSAGE_LOGGER);
@@ -331,11 +392,19 @@ static void add_section(void) {
 
 void rustcord_start_settings(void) {
     if (rustcord_find("Settings", functions, FUNCTIONS)) return;
-    row_to_element = rustcord_called(&functions[ROW_USER], 0x36);
+    const struct { void *to; int function; size_t offset; } calls[] = {
+        {&theme, STORY_CARD, 0x25}, {&new_box, STORY_CARD, 0x90}, {&pixels, STORY_CARD, 0xc3}, {&set_padding, STORY_CARD, 0xd6},
+        {&corner, STORY_CARD, 0x125}, {&set_corners, STORY_CARD, 0x138}, {&add_border, STORY_CARD, 0x14b}, {&set_border, STORY_CARD, 0x181},
+        {&set_background, STORY_CARD, 0x1b7}, {&add_button, STORY_BUTTON, 0x9d}, {&box_to_element, STORY_BUTTON, 0xa9}, {&add_child, STORY_BOX, 0x76}};
+    for (size_t i = 0; i < sizeof calls / sizeof *calls; i++) {
+        void *found = rustcord_called(&functions[calls[i].function], calls[i].offset);
+        if (!found) { rustcord_missing("Settings", "boxes"); return; }
+        memcpy(calls[i].to, &found, sizeof found);
+    }
     section_to_element = rustcord_called(&functions[SECTION_USER], 0xd0);
     // Where the view keeps the open page: the function reads it before anything else of that kind, in one of two ways.
     page_offset = rustcord_number(&functions[DRAW_PAGE], "41 8a 84 24|41 0f b6 84 24");
-    if (!row_to_element || !section_to_element || !page_offset) { rustcord_missing("Settings", "open page"); return; }
+    if (!section_to_element || !page_offset) { rustcord_missing("Settings", "open page"); return; }
     rustcord_replace(functions, FUNCTIONS);
     add_section();
 }

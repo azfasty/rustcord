@@ -12,6 +12,7 @@ void rustcord_missing(const char *plugin, const char *name) { fprintf(stderr, "%
 void *rustcord_called(const Function *function, size_t offset) { (void)function, (void)offset; return NULL; }
 int rustcord_number(const Function *function, const char *code) { assert(function == &functions[DRAW_PAGE] && strchr(code, '|')); return 3; }
 int rustcord_icon(const char *name) {
+    for (int i = 0; i < ACTIONS; i++) if (!strcmp(actions[i].icon, name) && strcmp(name, "Refresh")) return 0x100 + i;
     static const struct { const char *name; int number; } icons[] = {{"Beaker", 0x2e}, {"Refresh", 0x213}, {"StaffBadge", 0x24b}, {"Fire", 0x12c}, {"Settings", 0x22a}, {"PuzzlePiece", 0x201}};
     for (int i = 0; i < 6; i++) if (!strcmp(icons[i].name, name)) return no_icons ? NO_ICON : icons[i].number;
     abort();
@@ -27,15 +28,16 @@ int rustcord_run(const char *command, const char *argument) { return snprintf(ra
 static int refreshes, checks, restarts;
 void rustcord_check_for_updates(void) { checks++; }
 void rustcord_restart(void) { restarts++; }
-const char *rustcord_update_text(void) { return "Updated"; }
-int rustcord_is_updated(void) { return 1; }
+static const char *update_state;
+const char *rustcord_update_state(void) { return update_state; }
+int rustcord_is_updated(void) { return !!update_state; }
 int64_t rustcord_count_seconds(const char *id, int64_t since, void *window, void *app) { (void)id, (void)since, (void)window, (void)app; return 0; }
 void rustcord_refresh_badges(void) { refreshes++; }
 static const char *supporters[2];
 char *rustcord_supporters(const char *group) { const char *names = supporters[!strcmp(group, "top supporters")]; return names ? strdup(names) : NULL; }
 
 // A page is the titles and the names that were added to it.
-static char drawn[256];
+static char drawn[512];
 static void fake_section(void *out, Section *section) { ((Element *)out)->words[0] = (uint64_t)section->title.at, ((Element *)out)->words[1] = (uint64_t)section->texts[0].at; assert(strlen(section->texts[0].at) == section->texts[0].len); }
 static void fake_add(Section *section, Element *element) { (void)section; snprintf(drawn + strlen(drawn), sizeof drawn - strlen(drawn), "%s: %s\n", (char *)element->words[0], (char *)element->words[1]); }
 static void expect_supporters(const char *top, const char *all, const char *expected) {
@@ -45,6 +47,36 @@ static void expect_supporters(const char *top, const char *all, const char *expe
     add_supporters(&page, 1);
     add_supporters(&page, 0);
     assert(!strcmp(drawn, expected));
+}
+
+// The card, as what was put on it.
+static uint64_t now[4];
+static uint32_t colors[2];
+static const uint64_t *fake_theme(void *app) { assert(app == now); return now; }
+static void fake_box(Box *out, const void *place) { assert(place == &location); memset(out, 0, sizeof *out); }
+static void fake_row(Box *out, const size_t *list) { assert(!list[0] && !list[2]); memset(out, 0, sizeof *out); }
+static float fake_pixels(unsigned char size) { return size * 2; }
+static void fake_padding(Box *out, Box *box, float size) { assert(out == box && size == 32); }
+static void fake_corners(Box *out, Box *box, float size) { assert(out == box && size == 4); }
+static void fake_border(Box *out, Box *box) { assert(out == box); }
+static void fake_border_color(Box *out, Box *box, uint32_t color) { assert(out == box); colors[0] = color; }
+static void fake_background(Box *out, Box *box, uint32_t color) { assert(out == box); colors[1] = color; }
+static void fake_new_button(Button *out, const char *id, size_t len, const Text *label) { assert(strlen(id) == len); memset(out, 0, sizeof *out); out->element[0] = (uint64_t)label->at; }
+static void fake_add_button(Box *out, Box *box, Button *button) {
+    assert(out == box && button->size == SMALL && ((const Click *)button->click)->value + 0x100 == (button->icon == 0x213 ? 0x100 + RESTART : button->icon));
+    snprintf(drawn + strlen(drawn), sizeof drawn - strlen(drawn), "[%s%s]", button->kind == BLUE ? "!" : "", (char *)button->element[0]);
+}
+static void fake_child(Box *out, Box *box, Element *element) { assert(out == box); snprintf(drawn + strlen(drawn), sizeof drawn - strlen(drawn), " %s", (char *)element->words[0]); }
+static void fake_box_element(void *out, Box *box) { (void)box; ((Element *)out)->words[0] = ((Element *)out)->words[1] = (uint64_t)""; }
+static void expect_card(int kind, size_t offset, const char *state, const char *expected) {
+    static uint32_t theme_colors[0x300 / 4];
+    now[2] = kind, now[3] = (uint64_t)theme_colors, update_state = state;
+    theme_colors[(offset + 0x1b4) / 4] = 7, theme_colors[(offset + 0xc0) / 4] = 8;
+    Section page = new_section(NULL);
+    *drawn = 0;
+    add_card(&page, now);
+    assert(colors[0] == 7 && colors[1] == 8 && !strcmp(drawn, expected));
+    memset(theme_colors, 0, sizeof theme_colors);
 }
 
 static int redrawn;
@@ -145,6 +177,19 @@ int main(void) {
     expect_supporters(NULL, NULL, "Supporters: Nobody yet.\n");
     for (int i = 0; i < 2; i++) expect_supporters("Al", "Bo, Cy", "Top Supporters: Al\nSupporters: Bo, Cy\n");
     expect_supporters("Al, Di", NULL, "Top Supporters: Al, Di\nSupporters: Nobody yet.\n");
+
+    theme = fake_theme, new_box = fake_box, pixels = corner = fake_pixels, set_padding = fake_padding, set_corners = fake_corners, add_border = fake_border;
+    set_border = fake_border_color, set_background = fake_background, add_button = fake_add_button, add_child = fake_child, box_to_element = fake_box_element;
+    functions[STORY_ROW].original = fake_row;
+    functions[NEW_BUTTON].original = fake_new_button;
+    // The colors are after a header, in one of three places.
+    const char *card = "[!Support RustCord][Check for Updates][View Source Code]: \n RustCord: \n";
+    expect_card(0, 0, NULL, card);
+    expect_card(1, 0x70, NULL, card);
+    expect_card(2, 0x10, "Updated", "[!Support RustCord][Restart Discord][View Source Code]: \n RustCord: \n");
+    Box others;
+    *drawn = 0, add_buttons(&others, EDIT_CSS, ACTIONS);
+    assert(!strcmp(drawn, "[Edit QuickCSS][Open Settings Folder][Refresh Badges][Restart Discord]"));
 
     // Only our two pages change.
     Text name = {0, NULL, 0};

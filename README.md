@@ -33,7 +33,7 @@ When an update brings new plugins, Discord's What's New window shows them once. 
 
 Discord's settings get a RustCord section with two pages.
 
-**RustCord** has buttons to check for updates, edit your QuickCSS, open the settings folder, reload the badges, restart Discord and join the RustCord server, the names of RustCord's supporters, and three switches, all on:
+**RustCord** has a card to support the project, check for updates and see the source code. Below, there are buttons to edit your QuickCSS, open the settings folder, reload the badges and restart Discord, the names of RustCord's supporters, and three switches, all on:
 
 | Setting | What it does |
 | ------- | ------------ |
