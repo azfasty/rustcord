@@ -228,14 +228,14 @@ static int is_code(Span value) { // Of a picture, such as "a_0123456789abcdef".
 }
 
 static int download(const char *name, int field, Span value) {
-    char file[32], path[4096], command[512];
+    char file[32], path[4096], url[512];
     int is_moving = value.len > 3 && !memcmp(value.at + 1, "a_", 2);
     if (is_null(value)) return 1;
     if (!is_code(value)) return 0;
     snprintf(file, sizeof file, "%s.%s", fields[field].name, is_moving ? "gif" : "png");
     preset_path(path, name, file);
-    snprintf(command, sizeof command, "exec curl -fsSL --max-time 60 -o \"$0\" '" CDN "/%ss/%" PRIu64 "/%.*s.%s?size=4096'", fields[field].name, job.user, (int)value.len - 2, value.at + 1, is_moving ? "gif" : "png");
-    return !rustcord_run(command, path);
+    snprintf(url, sizeof url, CDN "/%ss/%" PRIu64 "/%.*s.%s?size=4096", fields[field].name, job.user, (int)value.len - 2, value.at + 1, is_moving ? "gif" : "png");
+    return !rustcord_download(url, path);
 }
 
 static void remove_preset(const char *name) {

@@ -1,6 +1,7 @@
 // How RustCord works in Discord for Linux, which loads it because of LD_PRELOAD.
 #ifdef __linux__
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <link.h>
 #include <signal.h>
 #include <spawn.h>
@@ -101,7 +102,24 @@ int rustcord_run(const char *command, const char *argument) {
     return !posix_spawnp(&pid, "sh", NULL, NULL, arguments, environ) && waitpid(pid, &status, 0) == pid && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+// With update.sh, which install.sh puts next to the library.
+int rustcord_update(int is_start) {
+    char path[4096];
+    Dl_info library;
+    if (!dladdr(&program, &library) || !strchr(library.dli_fname, '/')) return FAILED;
+    snprintf(path, sizeof path, "%.*s/update.sh", (int)(strrchr(library.dli_fname, '/') - library.dli_fname), library.dli_fname);
+    if (access(path, F_OK)) return NOT_FROM_GITHUB;
+    int result = rustcord_run(is_start ? "LD_PRELOAD= exec sh \"$0\" start" : "LD_PRELOAD= exec sh \"$0\" now", path);
+    return result < 0 || result > NOT_FROM_GITHUB ? FAILED : result;
+}
+
 Pair rustcord_pair(void *function, const uint64_t a[6]) { return ((Pair (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))function)(a[0], a[1], a[2], a[3], a[4], a[5]); }
+
+int rustcord_download(const char *url, const char *path) {
+    char command[1024];
+    int len = snprintf(command, sizeof command, "curl -fsSL --max-time 60 -o \"$0.new\" '%s' && mv \"$0.new\" \"$0\"", url);
+    return len < (int)sizeof command && !strchr(url, '\'') ? rustcord_run(command, path) : -1;
+}
 
 void rustcord_open(const char *what) { rustcord_run("xdg-open \"$0\" &", what); }
 
@@ -117,6 +135,14 @@ void rustcord_notify(const char *text) {
     }
     if (!fclose(out)) rustcord_run("notify-send -a RustCord RustCord \"$0\" &", safe);
     free(safe);
+}
+
+// Old versions of notify-send cannot tell if someone clicked.
+int rustcord_ask(const char *text, const char *button) {
+    char command[512];
+    snprintf(command, sizeof command, "if notify-send --help | grep -q -e --action; then [ \"$(notify-send -a RustCord -A default='%s' -A click='%s' RustCord \"$0\")\" ]; "
+        "else notify-send -a RustCord RustCord \"$0\"; false; fi", button, button);
+    return !rustcord_run(command, text);
 }
 
 // Discord opens itself again after Ctrl+R or an update. It needs RustCord again then, but the other programs that it opens do not.
@@ -163,7 +189,7 @@ __attribute__((constructor)) static void start(int argc, char **argv) {
     if (!name || strcmp(name, "/discord-phoenix") || (argc > 1 && !strcmp(argv[1], "--phoenix-linux-relaunch"))) return;
     if (libraries && asprintf(&preload, "LD_PRELOAD=%s", libraries) > 0) rustcord_replace(calls, 2);
     rustcord_load_settings();
-    rustcord_update_at_start(argv); // Before anything that could crash.
+    if (rustcord_update_at_start()) execv("/proc/self/exe", argv); // Before anything that could crash. Discord starts again at once, with the new library.
     unsetenv("LD_PRELOAD");
     rustcord_start();
 }

@@ -20,7 +20,7 @@ typedef struct { void (*drop)(void *self); size_t size, align; void *(*poll)(voi
 typedef struct { uint64_t tag; const char *at; size_t len; } Text; // A static SharedString.
 typedef struct { uint64_t start[15]; uint16_t icon; char unknown; unsigned char kind; uint32_t last; } Shown;
 _Static_assert(offsetof(Call, state) == 0x51 && offsetof(Accepted, status) == 0x58 && offsetof(Refused, status) == 0x70 && offsetof(Shown, kind) == 0x7b && sizeof(Shown) == 0x80, "Phoenix's sizes");
-#define KIND(kind) (1ul << 63 | (kind))
+#define KIND(kind) (UINT64_C(1) << 63 | (kind))
 enum { NOTHING, BOOLEAN, NUMBER, STRING, ARRAY };
 enum { REFUSED = 1, ACCEPTED = -1, PENDING = -2 };
 

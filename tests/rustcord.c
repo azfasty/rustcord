@@ -5,7 +5,7 @@
 
 const char *__asan_default_options(void) { return "intercept_memmem=0"; } // It reads the whole program.
 void rustcord_load_settings(void) {}
-void rustcord_update_at_start(char **arguments) { (void)arguments; }
+int rustcord_update_at_start(void) { return 0; }
 void rustcord_start_settings(void) {}
 void rustcord_start_updates(void) {}
 void rustcord_start_whats_new(void) {}
@@ -140,6 +140,26 @@ int main(void) {
     file = fopen("told", "r");
     assert(file && fread(told, 1, sizeof told - 1, file) && !strcmp(told, "-a|RustCord|RustCord|-a &lt;b>\"$HOME\" &amp; `x`\n\\|"));
     fclose(file), unlink("told"), unlink("notify-send");
+
+    // Someone clicks on the button, or does not. Old versions of notify-send have none.
+    for (int n = 0; n < 3; n++) {
+        file = fopen("notify-send", "w");
+        fprintf(file, "#!/bin/sh\n[ \"$1\" = --help ] && echo %s && exit\nprintf '%%s|' \"$@\" > told\necho %s\n", n == 2 ? "none" : "' --action'", n ? "" : "click");
+        assert(!fclose(file) && !chmod("notify-send", 0700));
+        assert(rustcord_ask("It's \"$HOME\"", "Do it") == !n);
+        memset(told, 0, sizeof told), file = fopen("told", "r");
+        assert(file && fread(told, 1, sizeof told - 1, file) && strstr(told, "|It's \"$HOME\"|") && !strstr(told, "click=Do it") == (n == 2));
+        fclose(file), unlink("told"), unlink("notify-send");
+    }
+
+    // A download only replaces the file once it is complete.
+    file = fopen("curl", "w");
+    fputs("#!/bin/sh\nfor a; do case $before in -o) to=$a;; esac; before=$a; done\nprintf %s \"$a\" > \"$to\"\n[ \"$a\" != http://bad ]\n", file);
+    assert(!fclose(file) && !chmod("curl", 0700));
+    assert(!rustcord_download("http://a/b?c&d", "a file") && rustcord_download("http://bad", "a file") && rustcord_download("http://a'", "a file"));
+    memset(told, 0, sizeof told), file = fopen("a file", "r");
+    assert(file && fread(told, 1, sizeof told - 1, file) && !strcmp(told, "http://a/b?c&d"));
+    fclose(file), unlink("a file"), unlink("a file.new"), unlink("curl");
 
     // Only Discord gets RustCord again, in all the ways that it opens itself.
     char *no_arguments[] = {"x", NULL}, *browser[] = {"x", "--url", "--type=renderer", NULL};

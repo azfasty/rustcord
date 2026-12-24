@@ -2,7 +2,9 @@
 // during the upload.
 #define _GNU_SOURCE
 #include <string.h>
+#ifdef __linux__
 #include <sys/random.h>
+#endif
 #include "rustcord.h"
 
 typedef struct { size_t capacity; char *at; size_t len; } String;

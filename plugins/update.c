@@ -1,14 +1,12 @@
-// Keeps RustCord up to date with update.sh, which install.sh puts next to the library.
+// Keeps RustCord up to date.
 #define _GNU_SOURCE
-#include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include "rustcord.h"
 
-// What update.sh returns, then what else the settings can show.
-enum { UPDATED, UP_TO_DATE, UNREACHABLE, FAILED, NOT_FROM_GITHUB, CHECKING, IDLE };
+enum { CHECKING = NOT_FROM_GITHUB + 1, IDLE }; // What else the settings can show.
 static const char *const names[] = {
     [UPDATED] = "Updated", [UP_TO_DATE] = "Up to date", [UNREACHABLE] = "GitHub did not answer", [FAILED] = "Update failed", [NOT_FROM_GITHUB] = "Not from GitHub",
     [CHECKING] = "Checking", [IDLE] = NULL};
@@ -22,36 +20,22 @@ static const char *const texts[] = { // Of the notifications.
 static _Atomic int state = IDLE;
 static int at_start = UNREACHABLE;
 
-static int update(const char *command) {
-    char path[4096];
-    Dl_info library;
-    if (!dladdr(texts, &library) || !strchr(library.dli_fname, '/')) return FAILED;
-    snprintf(path, sizeof path, "%.*s/update.sh", (int)(strrchr(library.dli_fname, '/') - library.dli_fname), library.dli_fname);
-    if (access(path, F_OK)) return NOT_FROM_GITHUB;
-    int result = rustcord_run(command, path);
-    return result < 0 || result > NOT_FROM_GITHUB ? FAILED : result;
-}
-
-static int update_now(void) { return update("LD_PRELOAD= exec sh \"$0\" now"); }
-
-// Discord restarts if the notification is clicked. Old versions of notify-send cannot tell.
-static void tell(void) {
+static void offer_restart(void) {
     state = UPDATED;
-    if (!rustcord_run("if notify-send --help | grep -q -e --action; then [ \"$(notify-send -a RustCord -A default='Restart Discord' "
-        "-A restart='Restart Discord' RustCord \"$0\")\" ]; else notify-send -a RustCord RustCord \"$0\"; false; fi", texts[UPDATED])) rustcord_restart();
+    if (rustcord_ask(texts[UPDATED], "Restart Discord")) rustcord_restart();
 }
 
 static void *check(void *unused) {
-    int result = update_now();
+    int result = rustcord_update(0);
     if (result != UPDATED) { state = result; rustcord_notify(texts[result]); }
-    else tell();
+    else offer_restart();
     return unused;
 }
 
 static void *keep_updated(void *unused) {
     for (int result = at_start;;) {
         sleep(result == UNREACHABLE ? 300 : 3600);
-        if (rustcord_enabled[AUTOMATIC_UPDATES] && (result = update_now()) == UPDATED) tell();
+        if (rustcord_enabled[AUTOMATIC_UPDATES] && (result = rustcord_update(0)) == UPDATED) offer_restart();
     }
     return unused;
 }
@@ -71,9 +55,5 @@ void rustcord_check_for_updates(void) {
     start(check);
 }
 
-void rustcord_update_at_start(char **arguments) {
-    // Discord starts again at once, with the new library.
-    if (rustcord_enabled[AUTOMATIC_UPDATES] && (at_start = update("LD_PRELOAD= exec sh \"$0\" start")) == UPDATED) execv("/proc/self/exe", arguments);
-}
-
+int rustcord_update_at_start(void) { return rustcord_enabled[AUTOMATIC_UPDATES] && (at_start = rustcord_update(1)) == UPDATED; }
 void rustcord_start_updates(void) { start(keep_updated); }

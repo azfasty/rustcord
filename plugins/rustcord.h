@@ -84,17 +84,26 @@ void rustcord_delete_preset(const char *name);
 
 // The path of a file of ~/.config/rustcord.
 void rustcord_path(char path[4096], const char *name);
+#ifdef __linux__
 // Runs a shell command, where $0 is the argument, and returns its status, or -1.
 int rustcord_run(const char *command, const char *argument);
+#endif
+// Downloads a file, which only replaces the old one once it is complete. Returns 0 if that worked.
+int rustcord_download(const char *url, const char *path);
 // Opens a file, a folder or a link with the program of the user for it.
 void rustcord_open(const char *what);
 // Shows a notification of the desktop.
 void rustcord_notify(const char *text);
+// Shows one with a button, and waits until it is gone. Returns 1 if someone clicked.
+int rustcord_ask(const char *text, const char *button);
 // The seconds since a time in milliseconds. Discord draws the view that asks again at each new second.
 int64_t rustcord_count_seconds(const char *id, int64_t since, void *window, void *app);
 // Quits Discord and opens it again.
 void rustcord_restart(void);
-// Installs a new version of RustCord if there is one, in the background. Once that is done, restarts Discord.
+// Installs a new version of RustCord if there is one. These are the numbers that update.sh gives.
+enum { UPDATED, UP_TO_DATE, UNREACHABLE, FAILED, NOT_FROM_GITHUB };
+int rustcord_update(int is_start);
+// The same in the background. Once that is done, restarts Discord.
 void rustcord_check_for_updates(void);
 // What the last check found, in a few words, or NULL, and if there is a new version that waits for a restart.
 const char *rustcord_update_state(void);
@@ -111,7 +120,7 @@ char *rustcord_supporters(const char *group);
 uint64_t *rustcord_servers(uint64_t user, size_t *count);
 
 void rustcord_load_settings(void);
-void rustcord_update_at_start(char **arguments);
+int rustcord_update_at_start(void); // Returns 1 if there is a new version, which this one has to leave the place to.
 void rustcord_start_settings(void);
 void rustcord_start_updates(void);
 void rustcord_start_whats_new(void);

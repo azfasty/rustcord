@@ -3,9 +3,13 @@
 #include <unistd.h>
 
 static char path[64];
-static int downloads;
+static _Atomic int downloads; // From another thread.
 void rustcord_path(char out[4096], const char *name) { assert(!strcmp(name, "badges.json")); strcpy(out, path); }
-int rustcord_run(const char *command, const char *argument) { assert(strstr(command, FOLDER "badges.json") && !strcmp(argument, path)); return downloads++, 0; }
+int rustcord_download(const char *url, const char *to) { assert(!strcmp(url, FOLDER "badges.json") && !strcmp(to, path)); downloads++; return 0; }
+static void expect_downloads(int count) {
+    usleep(50000);
+    assert(downloads == count);
+}
 void rustcord_hook(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; }
 
 static char got[4096];
@@ -112,7 +116,7 @@ int main(void) {
     close(mkstemp(path));
     function.original = fake_read;
     rustcord_start_badges();
-    assert(downloads == 1);
+    expect_downloads(1);
     expect(USER("7") "[]}", USER("7") "[]}"); // The list is empty.
 
     write_list("{\"badges\": {\"cake\": {\"text\": \"A \\\"cake\\\"\", \"image\": \"cake.png\"}, \"boss\": {\"link\": \"https://a.b\", \"image\": \"https://a.b/c.png\", \"text\": \"Boss\"}, \"bad\": {\"text\": 5}},\n"
@@ -144,11 +148,11 @@ int main(void) {
     write_list("{\"badges\": {\"cake\": {\"text\": \"A \\\"cake\\\"\", \"image\": \"cake.png\"}, \"boss\": {\"link\": \"https://a.b\", \"image\": \"https://a.b/c.png\", \"text\": \"Boss\"}}, \"users\": {\"7\": [\"boss\", \"cake\"]}}");
 
     // An old list, then broken ones.
-    assert(downloads == 1);
+    expect_downloads(1);
     refreshed -= 1000;
     expect(USER("7") "[]}", USER("7") "[" BOSS "," CAKE "]}");
     expect(USER("7") "[]}", USER("7") "[" BOSS "," CAKE "]}");
-    assert(downloads == 2);
+    expect_downloads(2);
     const char *const broken[] = {"{", "[]", "{\"users\":{\"7\":[\"cake\"]}}", "{\"users\":{\"7\":[\"cake", "{\"users\":{\"7\":[\"\"]},\"badges\":{}}", "<html>"};
     for (size_t i = 0; i < sizeof broken / sizeof *broken; i++) write_list(broken[i]), expect(USER("7") "[]}", USER("7") "[]}");
     unlink(path);

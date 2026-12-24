@@ -4,6 +4,7 @@
 // which show everywhere.
 #define _GNU_SOURCE
 #include <inttypes.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,11 +58,17 @@ static _Atomic(Decoration *) decorations; // Ends with a zero. An old list is no
 static _Thread_local uint64_t last_picture; // If it is one of ours.
 static time_t refreshed;
 
-void rustcord_refresh_badges(void) {
+static void *download_list(void *unused) {
     char path[4096];
-    refreshed = time(NULL);
     rustcord_path(path, "badges.json");
-    rustcord_run("(curl -fsSL --max-time 20 -o \"$0.new\" " FOLDER "badges.json && mv \"$0.new\" \"$0\") &", path);
+    rustcord_download(FOLDER "badges.json", path);
+    return unused;
+}
+
+void rustcord_refresh_badges(void) {
+    pthread_t thread;
+    refreshed = time(NULL);
+    if (!pthread_create(&thread, NULL, download_list, NULL)) pthread_detach(thread);
 }
 
 static char *read_list(void) {

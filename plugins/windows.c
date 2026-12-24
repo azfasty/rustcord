@@ -3,8 +3,11 @@
 #define _GNU_SOURCE
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <shellapi.h>
+#include <bcrypt.h>
 #include <objbase.h>
+#include <shellapi.h>
+#include <shlwapi.h>
+#include <winhttp.h>
 #include <stdint.h>
 #include "platform.h"
 #undef stat
@@ -184,6 +187,11 @@ void *rustcord_memmem(const void *at, size_t len, const void *bytes, size_t coun
     return NULL;
 }
 
+void *rustcord_last(const void *at, int byte, size_t len) {
+    for (const char *p = (const char *)at + len; p-- > (const char *)at;) if (*p == (char)byte) return (void *)p;
+    return NULL;
+}
+
 // Starts like no real file does.
 typedef struct { uint64_t kind; char **at; size_t *len, size; int is_full; } Memory;
 #define MEMORY UINT64_C(0xffee52757374436f)
@@ -246,13 +254,15 @@ FILE *rustcord_open_file(const char *path, const char *mode) {
     return file;
 }
 
-int rustcord_stat(const char *path, struct stat *info) {
+int rustcord_stat(const char *path, struct rustcord_stat *info) {
     wchar_t *name = wide(path);
-    struct _stat64 real;
-    int result = name ? _wstat64(name, &real) : -1;
-    if (!result) *info = (struct stat){.st_mode = real.st_mode, .st_size = real.st_size, .st_mtime = real.st_mtime};
+    WIN32_FILE_ATTRIBUTE_DATA real;
+    int result = name && GetFileAttributesExW(name, GetFileExInfoStandard, &real) ? 0 : -1;
     free(name);
-    return result;
+    if (result) return result;
+    uint64_t time = ((uint64_t)real.ftLastWriteTime.dwHighDateTime << 32 | real.ftLastWriteTime.dwLowDateTime) - 116444736000000000; // From 1601 to 1970.
+    *info = (struct rustcord_stat){real.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? S_IFDIR : S_IFREG, (int64_t)real.nFileSizeHigh << 32 | real.nFileSizeLow, {time / 10000000, time % 10000000 * 100}};
+    return 0;
 }
 
 int rustcord_remove(const char *path) {
@@ -281,6 +291,124 @@ int rustcord_exists(const char *path) {
     int result = name && GetFileAttributesW(name) != INVALID_FILE_ATTRIBUTES ? 0 : -1;
     free(name);
     return result;
+}
+
+int rustcord_remove_folder(const char *path) {
+    wchar_t *name = wide(path);
+    int result = name && RemoveDirectoryW(name) ? 0 : -1;
+    free(name);
+    return result;
+}
+
+ssize_t rustcord_read_until(char **text, size_t *size, int end, FILE *file) {
+    size_t len = 0;
+    for (int byte; (byte = fgetc(file)) != EOF;) {
+        if (!*text || len + 2 > *size) {
+            char *more = realloc(*text, 2 * len + 128);
+            if (!more) return -1;
+            *text = more, *size = 2 * len + 128;
+        }
+        (*text)[len++] = byte, (*text)[len] = 0;
+        if (byte == end) break;
+    }
+    return len ? (ssize_t)len : -1;
+}
+
+static int by_name(const void *a, const void *b) {
+    wchar_t *first = wide((*(struct dirent *const *)a)->d_name), *second = wide((*(struct dirent *const *)b)->d_name);
+    int order = first && second ? StrCmpLogicalW(first, second) : 0;
+    free(first), free(second);
+    return order;
+}
+
+int rustcord_list(const char *path, struct dirent ***entries, int (*is_wanted)(const struct dirent *entry)) {
+    char all[4100];
+    WIN32_FIND_DATAW found;
+    int count = 0;
+    snprintf(all, sizeof all, "%s\\*", path);
+    wchar_t *name = wide(all);
+    HANDLE search = name ? FindFirstFileW(name, &found) : INVALID_HANDLE_VALUE;
+    free(name);
+    if (search == INVALID_HANDLE_VALUE) return -1;
+    *entries = NULL;
+    do {
+        struct dirent *entry = calloc(1, sizeof *entry), **more;
+        if (!entry || !WideCharToMultiByte(CP_UTF8, 0, found.cFileName, -1, entry->d_name, sizeof entry->d_name, NULL, NULL) || !is_wanted(entry) || !(more = realloc(*entries, (count + 1) * sizeof *more))) { free(entry); continue; }
+        *entries = more, more[count++] = entry;
+    } while (FindNextFileW(search, &found));
+    FindClose(search);
+    if (count) qsort(*entries, count, sizeof **entries, by_name);
+    return count;
+}
+
+ssize_t rustcord_random(void *at, size_t len) { return BCryptGenRandom(NULL, at, len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) ? -1 : (ssize_t)len; }
+
+int rustcord_download(const char *url, const char *path) {
+    wchar_t *address = wide(url), host[256], page[2048];
+    URL_COMPONENTS parts = {.dwStructSize = sizeof parts, .lpszHostName = host, .dwHostNameLength = 256, .lpszUrlPath = page, .dwUrlPathLength = 2048};
+    char temporary[4100], bytes[1 << 14];
+    DWORD status = 0, size = sizeof status, len = 0;
+    int is_done = 0;
+    if (!address || !WinHttpCrackUrl(address, 0, 0, &parts)) { free(address); return -1; }
+    free(address);
+    HINTERNET session = WinHttpOpen(L"RustCord", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
+    if (session) WinHttpSetTimeouts(session, 20000, 20000, 20000, 20000);
+    HINTERNET server = session ? WinHttpConnect(session, host, parts.nPort, 0) : NULL;
+    HINTERNET request = server ? WinHttpOpenRequest(server, L"GET", page, NULL, NULL, NULL, parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : NULL;
+    if (request && WinHttpSendRequest(request, NULL, 0, NULL, 0, 0, 0) && WinHttpReceiveResponse(request, NULL) &&
+        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &status, &size, NULL) && status == 200) {
+        snprintf(temporary, sizeof temporary, "%s.new", path);
+        FILE *file = rustcord_open_file(temporary, "w");
+        while (file && (is_done = WinHttpReadData(request, bytes, sizeof bytes, &len)) && len) if (fwrite(bytes, 1, len, file) != len) { is_done = 0; break; }
+        if (file && fclose(file)) is_done = 0;
+        if (file) is_done = is_done && !rustcord_rename(temporary, path);
+        if (file && !is_done) rustcord_remove(temporary);
+    }
+    if (request) WinHttpCloseHandle(request);
+    if (server) WinHttpCloseHandle(server);
+    if (session) WinHttpCloseHandle(session);
+    return is_done ? 0 : -1;
+}
+
+static LRESULT CALLBACK on_notification(HWND window, UINT message, WPARAM one, LPARAM two) {
+    int what = LOWORD(two);
+    if (message == WM_TIMER || (message == WM_APP && (what == NIN_BALLOONUSERCLICK || what == NIN_BALLOONTIMEOUT || what == NIN_BALLOONHIDE))) PostQuitMessage(message == WM_APP && what == NIN_BALLOONUSERCLICK);
+    return DefWindowProcW(window, message, one, two);
+}
+
+// Windows only shows a notification for a program that has an icon near the clock, so there is one as long as it lasts.
+int rustcord_ask(const char *text, const char *button) {
+    WNDCLASSW kind = {.lpfnWndProc = on_notification, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"RustCord notification"};
+    wchar_t program[1024] = L"", *all = wide(text);
+    MSG message = {0};
+    (void)button; // The whole notification is one.
+    RegisterClassW(&kind); // Fails if it is not the first time, which is fine.
+    HWND window = CreateWindowExW(0, kind.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, kind.hInstance, NULL);
+    GetModuleFileNameW(NULL, program, 1023);
+    NOTIFYICONDATAW icon = {.cbSize = sizeof icon, .hWnd = window, .uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_INFO, .uCallbackMessage = WM_APP,
+        .hIcon = ExtractIconW(NULL, program, 0), .szTip = L"RustCord", .szInfoTitle = L"RustCord", .dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON};
+    icon.hBalloonIcon = icon.hIcon;
+    if (all) lstrcpynW(icon.szInfo, all, sizeof icon.szInfo / sizeof *icon.szInfo);
+    free(all);
+    if (window && Shell_NotifyIconW(NIM_ADD, &icon)) {
+        SetTimer(window, 1, 60000, NULL);
+        while (GetMessageW(&message, NULL, 0, 0) > 0) DispatchMessageW(&message);
+        Shell_NotifyIconW(NIM_DELETE, &icon);
+    }
+    if (window) DestroyWindow(window);
+    if (icon.hIcon) DestroyIcon(icon.hIcon);
+    return message.message == WM_QUIT && message.wParam;
+}
+
+static DWORD WINAPI notify(void *text) {
+    rustcord_ask(text, NULL);
+    free(text);
+    return 0;
+}
+
+void rustcord_notify(const char *text) {
+    HANDLE thread = CreateThread(NULL, 0, notify, strdup(text), 0, NULL);
+    if (thread) CloseHandle(thread);
 }
 
 static DWORD WINAPI open_what(void *what) {

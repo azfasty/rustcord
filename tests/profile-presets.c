@@ -14,9 +14,10 @@ int rustcord_shown_client(void *window, void *app, Client *client) { assert(wind
 // Discord's servers: pictures, then requests, which wait here until the test answers.
 static char downloaded[4096];
 static int is_offline;
-int rustcord_run(const char *command, const char *path) {
-    const char *address = strstr(command, CDN) + strlen(CDN);
-    snprintf(downloaded + strlen(downloaded), sizeof downloaded - strlen(downloaded), "%.*s|", (int)strcspn(address, "'"), address);
+int rustcord_download(const char *url, const char *path) {
+    const char *address = url + strlen(CDN);
+    assert(!strncmp(url, CDN, strlen(CDN)));
+    snprintf(downloaded + strlen(downloaded), sizeof downloaded - strlen(downloaded), "%s|", address);
     if (is_offline) return 7;
     FILE *file = fopen(path, "w");
     fprintf(file, "%s picture of %s", strstr(address, ".gif") ? "GIF89a" : "\x89PNG", strstr(address, "avatars") ? "me" : "a banner");

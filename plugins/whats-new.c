@@ -7,7 +7,7 @@
 typedef struct { size_t capacity; const char *at; size_t len; } String; // Rust's.
 typedef struct { uint64_t image_kind; String image, id, date, text, language; } News;
 typedef struct { uint64_t is_date, date, is_seen_date, seen_date; } Dates; // Instead of 0 or 1, is_seen_date is 2 if there were never any news.
-#define NONE (~0ul) // As a capacity.
+#define NONE (~UINT64_C(0)) // As a capacity.
 enum { NO_IMAGE = 2 };
 
 static void *choose(String *out, const void *list, const char *last, size_t last_len, const char *user, size_t user_len);

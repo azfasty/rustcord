@@ -69,7 +69,7 @@ static void save(Account *user) {
 }
 
 // "Discord iOS on iOS, Lyon, France"
-static void tell(const Account *user, Span device) {
+static void tell_user(const Account *user, Span device) {
     char *program = read_line(get(device, "platform")), *system = read_line(get(device, "os")), *place = read_line(get(device, "location")), *text;
     char *first = place ? strchr(place, ',') : NULL, *last = place ? strrchr(place, ',') : NULL;
     int count = 0;
@@ -93,7 +93,7 @@ static void compare(Account *user, Span sessions) {
         char *code = read_line(get(one, "id_hash"));
         if (code && *code && strcmp(code, user->own)) {
             fprintf(out, "%s\n", code);
-            if (!user->is_first && !has(user->known, code)) tell(user, get(one, "client_info"));
+            if (!user->is_first && !has(user->known, code)) tell_user(user, get(one, "client_info"));
         }
         count += code && *code;
         free(code);
