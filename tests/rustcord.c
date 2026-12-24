@@ -18,6 +18,8 @@ void rustcord_start_clear_urls(void) {}
 void rustcord_start_anonymise_file_names(void) {}
 void rustcord_start_platform_viewer(void) {}
 void rustcord_start_relationship_notifier(void) {}
+void rustcord_start_client(void) {}
+void rustcord_start_new_sessions(void) {}
 void rustcord_start_call_timer(void) {}
 void rustcord_start_read_all_notifications(void) {}
 void rustcord_start_no_f1(void) {}

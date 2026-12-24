@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 // The first three are on the RustCord page of the settings, the others on the Plugins page.
-enum { CUSTOM_CSS, BLOCK_ANALYTICS, AUTOMATIC_UPDATES, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, READ_ALL_NOTIFICATIONS, NO_F1, PLUGINS };
+enum { CUSTOM_CSS, BLOCK_ANALYTICS, AUTOMATIC_UPDATES, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, READ_ALL_NOTIFICATIONS, NO_F1, NEW_SESSIONS, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
 
@@ -43,6 +43,23 @@ typedef void *(*EventHandler)(void *out, void *state, Event *event, void *extra)
 EventHandler rustcord_on(const char *event, EventHandler handler);
 // Whose state it is, since Discord keeps several accounts connected: the id of the user.
 static inline uint64_t rustcord_user(const void *state) { return ((const uint64_t *)state)[6]; }
+
+// The accounts that are connected, from the thread of the window. They can only be used until it returns.
+typedef struct { char *at; uint64_t user; } Client;
+int rustcord_clients(void *app, Client clients[16]);
+// Asks something of Discord's server as an account, and returns 0 if it cannot. The JSON can be NULL. The answer comes
+// on another thread. Its status is 0 if there is none, and its message is why Discord refuses, or empty.
+enum { GET = 1, PATCH = 8 };
+typedef struct { int status; const char *json; size_t len; const char *message; } Answer;
+typedef void (*AnswerHandler)(const Answer *answer, void *data);
+int rustcord_request(const Client *client, int method, const char *path, const char *json, AnswerHandler answer, void *data);
+// Shows a message at the top of Discord's window, once someone uses it. Errors are red and have their own icon.
+void rustcord_show(int is_error, const char *icon, const char *text);
+int rustcord_is_showing(void); // If some are not shown yet.
+// Compares the devices that use each account with the known ones, when it is time.
+void rustcord_check_sessions(void *app);
+// Tells which device this is, when an account connects.
+void rustcord_know_session(const char *ready, size_t len);
 
 // The path of a file of ~/.config/rustcord.
 void rustcord_path(char path[4096], const char *name);
@@ -88,4 +105,6 @@ void rustcord_start_relationship_notifier(void);
 void rustcord_start_call_timer(void);
 void rustcord_start_read_all_notifications(void);
 void rustcord_start_no_f1(void);
+void rustcord_start_client(void);
+void rustcord_start_new_sessions(void);
 #pragma GCC visibility pop

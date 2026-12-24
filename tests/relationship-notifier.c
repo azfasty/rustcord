@@ -10,6 +10,7 @@ void rustcord_replace(Function *list, int count) { assert(list == functions && c
 int rustcord_number(const Function *function, const char *code) { assert(function == &functions[1] && *code); return place; }
 void rustcord_missing(const char *plugin, const char *name) { (void)plugin, (void)name; missing++; }
 static char folder[] = "/tmp/rustcord-test-XXXXXX";
+void rustcord_know_session(const char *ready, size_t len) { (void)ready, (void)len; }
 void rustcord_path(char out[4096], const char *name) { snprintf(out, 4096, "%s/%s", folder, name); }
 
 static char told[4096];
@@ -78,7 +79,7 @@ static void file_is(const char *user, const char *expected) {
     abort();
 }
 static void check_text(const char *json, const char *expected) {
-    char *text = decoded((Span){json, strlen(json)});
+    char *text = read_line((Span){json, strlen(json)});
     assert(expected ? text && !strcmp(text, expected) : !text);
     free(text);
 }

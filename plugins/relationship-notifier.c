@@ -47,55 +47,9 @@ static uint64_t number(Span id) { return is_string(id) ? strtoull(id.at + 1, NUL
 
 static int is_array(Span span) { return span.len >= 2 && *span.at == '['; }
 
-// The next object of an array. Starts with the array, and keeps what is left of it.
-static Span next(Span *rest) {
-    const char *p = rest->at, *end = p + rest->len;
-    while (p < end && *p && strchr("[, \t\r\n", *p)) p++;
-    const char *after = p < end && *p == '{' ? skip_value(p, end) : end + 1;
-    if (after > end) return (Span){0};
-    *rest = (Span){after, end - after};
-    return (Span){p, after - p};
-}
-
-static int hex(const char *p, const char *end) {
-    char digits[5] = {0}, *last;
-    if (end - p < 4) return -1;
-    int code = strtol(memcpy(digits, p, 4), &last, 16);
-    return last == digits + 4 ? code : -1;
-}
-
-// The text of a JSON string, on one line.
-static char *decoded(Span string) {
-    char *text = is_string(string) ? malloc(string.len) : NULL, *out = text; // It never gets longer.
-    if (!text) return NULL;
-    for (const char *p = string.at + 1, *end = string.at + string.len - 1; p < end;) {
-        int code = (unsigned char)*p++;
-        if (code != '\\' || p == end) { *out++ = code < ' ' ? ' ' : code; continue; }
-        code = *p++;
-        if (code != 'u') { *out++ = strchr("bfnrt", code) ? ' ' : code; continue; }
-        code = hex(p, end);
-        if (code < 0) continue;
-        p += 4;
-        if (code >> 10 == 0x36 && end - p >= 6 && p[0] == '\\' && p[1] == 'u' && hex(p + 2, end) >> 10 == 0x37) // Two halves of an emoji.
-            code = 0x10000 + ((code & 0x3ff) << 10 | (hex(p + 2, end) & 0x3ff)), p += 6;
-        if (code < 0x80) *out++ = code < ' ' ? ' ' : code;
-        else {
-            if (code < 0x800) *out++ = 0xc0 | code >> 6;
-            else {
-                if (code < 0x10000) *out++ = 0xe0 | code >> 12;
-                else *out++ = 0xf0 | code >> 18, *out++ = 0x80 | (code >> 12 & 63);
-                *out++ = 0x80 | (code >> 6 & 63);
-            }
-            *out++ = 0x80 | (code & 63);
-        }
-    }
-    *out = 0;
-    return text;
-}
-
 // "Alice (alice123)", since anyone can take the first name.
 static char *user_name(Span user) {
-    char *unique = decoded(get(user, "username")), *shown = decoded(get(user, "global_name")), *both = NULL;
+    char *unique = read_line(get(user, "username")), *shown = read_line(get(user, "global_name")), *both = NULL;
     if (!unique || !shown || !*shown) { free(shown); return unique; }
     if (!strcasecmp(unique, shown)) { free(unique); return shown; }
     if (asprintf(&both, "%s (%s)", shown, unique) < 0) both = NULL;
@@ -105,8 +59,8 @@ static char *user_name(Span user) {
 
 // Groups without a name have the ones of their people: "Alice, Bob".
 static void add_person(char **group, Span user) {
-    char *shown = decoded(get(user, "global_name")), *all = NULL;
-    if (!shown || !*shown) free(shown), shown = decoded(get(user, "username"));
+    char *shown = read_line(get(user, "global_name")), *all = NULL;
+    if (!shown || !*shown) free(shown), shown = read_line(get(user, "username"));
     if (!shown) return;
     if (asprintf(&all, "%s%s%s", *group ? *group : "", *group && **group ? ", " : "", shown) < 0) all = NULL;
     if (all) free(*group), *group = all;
@@ -239,27 +193,27 @@ static void ready(Span json) {
         if (rustcord_enabled[RELATIONSHIP_NOTIFIER]) user->known = load(id);
     }
     List *known = &user->known;
-    for (Span rest = friends; (one = next(&rest)).at;) {
+    for (Span rest = friends; (one = next_object(&rest)).at;) {
         Span type = get(one, "type");
         if (type.len == 1 && (*type.at == '1' || *type.at == '3')) add(&now, *type.at == '1' ? FRIEND : REQUEST, number(get(one, "id")), user_name(get(one, "user")));
     }
-    for (Span rest = groups; (one = next(&rest)).at;) {
+    for (Span rest = groups; (one = next_object(&rest)).at;) {
         Span type = get(one, "type");
         if (type.len != 1 || *type.at != '3') continue;
-        add(&now, GROUP, number(get(one, "id")), decoded(get(one, "name")));
+        add(&now, GROUP, number(get(one, "id")), read_line(get(one, "name")));
         Known *group = find(&now, number(get(one, "id")));
         if (group && !group->name) group->people = get(one, "recipient_ids");
     }
-    for (Span rest = users; (one = next(&rest)).at;) {
+    for (Span rest = users; (one = next_object(&rest)).at;) {
         Span text = get(one, "id");
         Known *user = find(&now, number(text));
         if (user && !user->name) user->name = user_name(one);
         for (Known *group = now.at; is_string(text) && group < now.at + now.count; group++)
             if (group->people.at && memmem(group->people.at, group->people.len, text.at, text.len)) add_person(&group->name, one);
     }
-    for (Span rest = servers; (one = next(&rest)).at;) {
+    for (Span rest = servers; (one = next_object(&rest)).at;) {
         Span name = get(get(one, "properties"), "name");
-        add(&now, SERVER, number(get(one, "id")), decoded(name.at ? name : get(one, "name")));
+        add(&now, SERVER, number(get(one, "id")), read_line(name.at ? name : get(one, "name")));
     }
     char *text = NULL;
     size_t len;
@@ -292,6 +246,7 @@ uint64_t *rustcord_servers(uint64_t id, size_t *count) {
 }
 
 static void *read_ready(void *out, Source *source) {
+    rustcord_know_session(source->json.at, source->json.len);
     pthread_mutex_lock(&lock);
     ready(source->json);
     pthread_mutex_unlock(&lock);
@@ -328,7 +283,7 @@ static void server_changed(List *known, Span json) {
     Span name = get(get(json, "properties"), "name");
     uint64_t id = number(get(json, "id"));
     if (!is_string(get(json, "joined_at")) && !find(known, id)) return; // You only look at it.
-    add(known, SERVER, id, decoded(name.at ? name : get(json, "name")));
+    add(known, SERVER, id, read_line(name.at ? name : get(json, "name")));
 }
 
 static void server_removed(List *known, Span json) {
@@ -338,9 +293,9 @@ static void server_removed(List *known, Span json) {
 
 static void channel_changed(List *known, Span json) {
     Span type = get(json, "type"), people = get(json, "recipients"), one;
-    char *name = decoded(get(json, "name"));
+    char *name = read_line(get(json, "name"));
     if (type.len != 1 || *type.at != '3') { free(name); return; }
-    if (!name || !*name) while ((one = next(&people)).at) add_person(&name, one);
+    if (!name || !*name) while ((one = next_object(&people)).at) add_person(&name, one);
     add(known, GROUP, number(get(json, "id")), name);
 }
 

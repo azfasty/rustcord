@@ -113,6 +113,7 @@ RustCord downloads this list from GitHub when Discord starts, and again at most 
 | CallTimer | on | Shows for how long you have been in a voice channel or a call, next to "Voice Connected" |
 | ReadAllNotifications | on | Adds a button at the top of Discord, next to the inbox, that marks all your servers as read |
 | NoF1 | on | F1 no longer opens the help center in your browser. The `?` button at the top still does |
+| NewSessions | on | Shows a message in Discord when a new device logs in to one of your accounts, with the device and its place. If Discord was closed, it tells you when it starts |
 
 ### MessageLogger
 
@@ -129,6 +130,7 @@ Logs are lost when Discord closes. Edits of your own messages and of bots are no
 - AnonymiseFileNames hides the name from other people, not from Discord.
 - The notifications need `notify-send`, and a desktop that lets you click them.
 - RelationshipNotifier keeps the names of your friends, servers and groups in `~/.config/rustcord`, only on your computer. It cannot know what you remove from another device, so it tells you that too.
+- NewSessions looks at the same list of devices as the Devices page of Discord's settings, every 15 minutes and when a device connects. The first time, it takes all of them as yours. Their codes are kept in `~/.config/rustcord`, only on your computer. If you do not know a device, log it out on that page and change your password.
 - ReadAllNotifications does what Mark As Read does on each server. Your private messages stay unread.
 
 ## How it works

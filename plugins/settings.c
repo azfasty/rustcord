@@ -25,8 +25,9 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
     [CALL_TIMER] = {"rustcord-call-timer", "CallTimer", "Shows for how long you have been in a voice channel or a call."},
     [READ_ALL_NOTIFICATIONS] = {"rustcord-read-all-notifications", "ReadAllNotifications", "Adds a button at the top of Discord that marks all your servers as read."},
     [NO_F1] = {"rustcord-no-f1", "NoF1", "F1 no longer opens the help center in your browser."},
+    [NEW_SESSIONS] = {"rustcord-new-sessions", "NewSessions", "Tells you when a new device logs in to your account, with its place."},
 };
-int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [AUTOMATIC_UPDATES] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1, [NO_F1] = 1};
+int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [AUTOMATIC_UPDATES] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1, [NO_F1] = 1, [NEW_SESSIONS] = 1};
 static int is_new[PLUGINS]; // Added since the last start.
 
 // The first three are on the card at the top of the page.
