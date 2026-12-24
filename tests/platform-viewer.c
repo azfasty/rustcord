@@ -53,24 +53,29 @@ static Style *fake_style(void **node) { return &((Node *)*node)->style; }
 static void *fake_icon(void *node, const Icon *icon) { ((Node *)node)->icon = *icon; return node; }
 static float fake_scale(const void *variable) { assert(variable == &called); return 1.5; }
 static Node *fake_tag(void) { Node *node = fake_node(); node->is_tag = 1; return node; }
-static void *fake_tag_node(const Text *tag, uint64_t id, void *theme, int a, int b, int c, void *look) {
-    assert(tag && id == 1 && theme == &server && a == 2 && b == 3 && c == 4 && look == &used);
+static size_t shown; // The length of the text that Discord draws.
+static size_t len_of(const Text *text) { return text->kind < 0x18 ? text->kind : text->len; }
+static void *fake_tag_node(Text *tag, uint64_t id, void *theme, int a, int b, int c, void *look) {
+    shown = len_of(tag);
+    assert(id == 1 && theme == &server && a == 2 && b == 3 && c == 4 && look == &used);
     return fake_tag();
 }
-static void *fake_small(const Text *tag, int hovered, void *theme) { assert(tag && hovered == 1 && theme == &server); return fake_tag(); }
-static void *fake_button(const void *id, size_t len, const String *tag, int style, void *click, void *theme) {
-    assert(id == &nodes && len == 5 && tag && style == 6 && click == &used && theme == &server);
+static void *fake_small(Text *tag, int hovered, void *theme) { shown = len_of(tag); assert(hovered == 1 && theme == &server); return fake_tag(); }
+static void *fake_button(const void *id, size_t len, const UserTag *tag, int style, void *click, void *theme) {
+    shown = tag->text.len;
+    assert(id == &nodes && len == 5 && tag->server == 9 && style == 6 && click == &used && theme == &server);
     return fake_tag();
 }
-static void *fake_answered(const String *tag, int style, void *a, void *theme, int b, int c, float opacity) {
-    assert(tag && style == 1 && a == &used && theme == &server && b == 2 && c == 3 && opacity == 0.5);
+static void *fake_answered(const UserTag *tag, int style, void *a, void *theme, int b, int c, float opacity) {
+    shown = tag->text.len;
+    assert(tag->server == 9 && style == 1 && a == &used && theme == &server && b == 2 && c == 3 && opacity == 0.5);
     return fake_tag();
 }
 static void fake_box(Box *out, const void *at) { assert(at == &location); memset(out, 0, sizeof *out); out->words[0] = out->children[0] = (uint64_t)fake_node(); }
 static Style *fake_box_style(Box *box) { return &((Node *)box->words[0])->style; }
 static void fake_box_to_element(Element *out, Box *box) { out->words[0] = box->words[0]; }
 static void fake_add_child(void *children, Element *child) { fake_add((void *)*(uint64_t *)children, (void *)child->words[0]); }
-static void *fake_tag_element(Element *out, unsigned char *tag) { (void)tag; out->words[0] = (uint64_t)fake_tag(); return out; }
+static void *fake_tag_element(Element *out, unsigned char *tag) { shown = len_of((Text *)(tag + 0xd8)); out->words[0] = (uint64_t)fake_tag(); return out; }
 static void fake_new_icon(Element *out, IconElement *icon, const void *at) {
     assert(at == &location && icon->kind == 2);
     Node *node = fake_node();
@@ -150,14 +155,17 @@ int main(void) {
     int alone;
     const char *const with = "TEST" PHONE_AND_BROWSER;
     for (int kind = 0; kind < 0x1a; kind += kind ? 1 : 0x18) {
-        assert(devices_in(&(Text[]){text_of(with, 12, kind)}[0], &alone) == 0x34 && !alone);
-        assert(devices_in(&(Text[]){text_of(with + 4, 8, kind)}[0], &alone) == 0x34 && alone);
-        assert(!devices_in(&(Text[]){text_of("TEST", 4, kind)}[0], &alone) && !alone);
-        assert(!devices_in(&(Text[]){text_of("", 0, kind)}[0], &alone) && !alone);
-        assert(!devices_in(&(Text[]){text_of("ABCDEFGH", 8, kind)}[0], &alone));
-        assert(!devices_in(&(Text[]){text_of("ABCD\xf3\xa0\x84\x81", 8, kind)}[0], &alone));
+        assert(take_devices(&(Text[]){text_of(with, 12, kind)}[0], &alone) == 0x34 && !alone);
+        assert(take_devices(&(Text[]){text_of(with + 4, 8, kind)}[0], &alone) == 0x34 && alone);
+        assert(!take_devices(&(Text[]){text_of("TEST", 4, kind)}[0], &alone) && !alone);
+        assert(!take_devices(&(Text[]){text_of("", 0, kind)}[0], &alone) && !alone);
+        assert(!take_devices(&(Text[]){text_of("ABCDEFGH", 8, kind)}[0], &alone));
+        assert(!take_devices(&(Text[]){text_of("ABCD\xf3\xa0\x84\x81", 8, kind)}[0], &alone));
+        Text text = text_of(with, 12, kind); // It no longer has them, except in a text that others use.
+        take_devices(&text, &alone);
+        assert(len_of(&text) == (kind == 0x19 ? 12 : 4));
     }
-    assert(!devices_in(&(Text){.kind = 0x1a}, &alone));
+    assert(!take_devices(&(Text){.kind = 0x1a}, &alone));
 
     // It only starts with everything it needs.
     not_found = 1, rustcord_start_platform_viewer(), assert(!replaced && !missing);
@@ -168,21 +176,21 @@ int main(void) {
     // Drawing, with nodes then with elements.
     new_node = fake_node, add_node = fake_add, node_style = fake_style, scale_of = fake_scale, scale = &called;
     functions[SET_ICON].original = fake_icon, functions[TAG_NODE].original = fake_tag_node, functions[ANSWERED_TAG_NODE].original = fake_answered;
-    void *(*const small[])(const Text *, int, void *) = {card_tag_node, member_tag_node, friend_tag_node, other_tag_node};
-    void *(*const buttons[])(const void *, size_t, const String *, int, void *, void *) = {editor_tag_node, profile_tag_node, embed_tag_node};
+    void *(*const small[])(Text *, int, void *) = {card_tag_node, member_tag_node, friend_tag_node, other_tag_node};
+    void *(*const buttons[])(const void *, size_t, const UserTag *, int, void *, void *) = {editor_tag_node, profile_tag_node, embed_tag_node};
     for (int i = 0; i < 4; i++) functions[CARD_TAG_NODE + i].original = fake_small;
     for (int i = 0; i < 3; i++) functions[EDITOR_TAG_NODE + i].original = fake_button;
     for (int hidden = 0; hidden < 2; hidden++) {
         const char *at = with + 4 * hidden;
         size_t len = 12 - 4 * hidden;
-        Text text = text_of(at, len, 0);
-        String string = {len, at, len};
-        check_row(tag_node(&text, 1, &server, 2, 3, 4, &used), hidden, 0);
-        for (int i = 0; i < 4; i++) check_row(small[i](&text, 1, &server), hidden, 0);
-        for (int i = 0; i < 3; i++) {
-            check_row(buttons[i](nodes, 5, &string, 6, &used, &server), hidden, 0);
-        }
-        Node *answered = answered_tag_node(&string, 1, &used, &server, 2, 3, 0.5);
+        const size_t visible = len - 8;
+        const UserTag tag = {.text = {len, at, len}, .server = 9};
+        check_row(tag_node(&(Text[]){text_of(at, len, 0)}[0], 1, &server, 2, 3, 4, &used), hidden, 0);
+        assert(shown == visible);
+        for (int i = 0; i < 4; i++) check_row(small[i](&(Text[]){text_of(at, len, 0)}[0], 1, &server), hidden, 0), assert(shown == visible);
+        for (int i = 0; i < 3; i++) check_row(buttons[i](nodes, 5, &tag, 6, &used, &server), hidden, 0), assert(shown == visible);
+        Node *answered = answered_tag_node(&tag, 1, &used, &server, 2, 3, 0.5);
+        assert(shown == visible && tag.text.len == len);
         assert(answered->is_tag && answered->style.display == (hidden ? HIDDEN : 0));
         used = 0, memset(nodes, 0, sizeof nodes);
     }
@@ -196,9 +204,10 @@ int main(void) {
     Element element;
     for (int hidden = 0; hidden < 2; hidden++) {
         used = 0, memset(nodes, 0, sizeof nodes);
-        *(Text *)&whole[0xd8 / 8] = text_of(with + 4 * hidden, 12 - 4 * hidden, 0x18);
+        *(Text *)&whole[0x68 / 8] = *(Text *)&whole[0xd8 / 8] = text_of(with + 4 * hidden, 12 - 4 * hidden, 0x18);
         assert(tag_element(&element, (unsigned char *)whole) == &element);
         check_row((Node *)element.words[0], hidden, 1);
+        assert(shown == (hidden ? 0 : 4) && len_of((Text *)&whole[0x68 / 8]) == shown);
     }
     *(Text *)&whole[0xd8 / 8] = plain;
     tag_element(&element, (unsigned char *)whole);

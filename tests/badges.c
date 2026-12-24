@@ -43,7 +43,7 @@ static void write_list(const char *text) {
 static uint64_t made;
 static unsigned char moved;
 static const uint64_t *chosen, *dropped;
-static void *fake_picture(uint64_t *out, Picture *picture, const void *other, int option, float width, float height) {
+static void *fake_picture(uint64_t *out, Picture *picture, float width, float height, const void *other, int option) {
     assert(!other && option == 3 && width == 20 && height == 22);
     moved = picture->moves;
     out[0] = 4, out[1] = made += 16;
@@ -57,7 +57,7 @@ static int moves(const char *url, int shared) {
     uint64_t hdr[4] = {0}, normal[4] = {1};
     int out;
     Picture picture = {.kind = shared ? 0x19 : 0x18, .at = at, .len = len};
-    assert(new_picture(hdr, &picture, NULL, 3, 20, 22) == hdr);
+    assert(new_picture(hdr, &picture, 20, 22, NULL, 3) == hdr);
     assert(choose_picture(&out, 0, hdr, normal) == &out);
     int result = moved;
     assert(chosen == (result ? hdr : normal) && dropped == (result ? normal : hdr));

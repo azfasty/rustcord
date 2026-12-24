@@ -20,22 +20,29 @@
 typedef struct { Span json; uint64_t position[2]; Span text; } Reader; // The text is the JSON too.
 static void *read_profile(void *out, const Reader *reader);
 static Function function = {"profile from JSON",
-    "53 48 81 ec ?? ?? ?? ?? 48 89 fb 0f 10 06 0f 10 4e 10 0f 10 56 20 48 8d 74 24 08 0f 11 56 38 0f 11 4e 28 0f 11 46 "
+    SYSTEM("53 48 81 ec ?? ?? ?? ?? 48 89 fb 0f 10 06 0f 10 4e 10 0f 10 56 20 48 8d 74 24 08 0f 11 56 38 0f 11 4e 28 0f 11 46 "
     "18 31 c0 48 89 06 48 c7 46 08 01 00 00 00 48 89 46 10 c6 46 48 80 ff 15 ?? ?? ?? ?? 83 3b 02 74 ?? 48 8d 7c 24 58 "
-    "ba ?? 04 00 00", read_profile, 0, NULL};
+    "ba ?? 04 00 00",
+        "55 56 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff ff ff 48 89 ce 0f 10 02 0f 10 4a 10 0f "
+        "10 52 20 48 8d 95 ?? ?? ?? ?? 0f 11 52 38 0f 11 4a 28 0f 11 42 18 31 c0 48 89 02 48 c7 42 08 01 00 00 00 48 89 42 10 "
+        "c6 42 48 80 e8 ?? ?? ?? ?? 90 83 3e 02 74 ?? 48 8d 4d b8 41 b8 a8 04 00 00"), read_profile, 0, NULL};
 // Every picture of a page has two versions, one for HDR screens and one for others. Only the first can
 // move. The end of the address, which servers do not get, tells the pictures of our badges.
 #define MARK "#rustcord"
 typedef struct { unsigned char kind; const char *at; size_t len; unsigned char unknown[0x11], moves; } Picture;
 _Static_assert(offsetof(Picture, moves) == 0x29, "Phoenix's sizes");
-static void *new_picture(uint64_t *out, Picture *picture, const void *other, int option, float width, float height);
+static void *new_picture(uint64_t *out, Picture *picture, float width, float height, const void *other, int option); // In the order of Windows.
 static void *choose_picture(void *out, int when, const uint64_t *hdr, const uint64_t *normal);
 enum { NEW_PICTURE, CHOOSE_PICTURE, PICTURES };
 static Function pictures[PICTURES] = {
     [NEW_PICTURE] = {"new HDR picture",
-        "41 56 53 48 81 ec ?? ?? ?? ?? 48 89 fb 8a 46 29 40 8a 7e 28 40 88 7c 24 52 8b 7e 24 89 7c 24 4e", new_picture, 0, NULL},
+        SYSTEM("41 56 53 48 81 ec ?? ?? ?? ?? 48 89 fb 8a 46 29 40 8a 7e 28 40 88 7c 24 52 8b 7e 24 89 7c 24 4e",
+        "55 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 45 ?? fe ff ff ff 48 89 ce 8a 85 ?? ?? ?? ?? 48 8b 8d "
+        "?? ?? ?? ?? 44 8a 42 29 44 8a 4a 28"), new_picture, 0, NULL},
     [CHOOSE_PICTURE] = {"HDR or normal picture",
-        "41 57 41 56 53 48 81 ec ?? ?? ?? ?? 49 89 ce 49 89 d7 48 89 fb 0f 10 02 0f 10 4a 10 0f 29 4c 24 50", choose_picture, 0, NULL},
+        SYSTEM("41 57 41 56 53 48 81 ec ?? ?? ?? ?? 49 89 ce 49 89 d7 48 89 fb 0f 10 02 0f 10 4a 10 0f 29 4c 24 50",
+        "55 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 45 ?? fe ff ff ff 4c 89 cb 4c 89 c7 48 89 ce 49 83 38 "
+        "04 75 ?? 48 83 3b 04"), choose_picture, 0, NULL},
 };
 // Discord looks for the look of a user everywhere it shows them. The address of a decoration then comes
 // from its number. Ours are names of up to 8 characters, read as a number that Discord never gives: its
@@ -48,11 +55,16 @@ static void *user_look(Look *out, const void *account, uint64_t in_server, uint6
 enum { NEW_ADDRESS, USER_LOOK, DECORATIONS };
 static Function decorating[DECORATIONS] = {
     [NEW_ADDRESS] = {"decoration address",
-        "55 41 57 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 49 89 f6 48 89 fb 48 89 54 24 20 4d 85 c0 74 ?? 4d 85 c9 74 ?? 48 8d "
-        "44 24 28 4c 89 00 4c 89 48 08 48 8d 54 24 40", decoration_address, 0, NULL},
+        SYSTEM("55 41 57 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 49 89 f6 48 89 fb 48 89 54 24 20 4d 85 c0 74 ?? 4d 85 c9 74 ?? 48 8d "
+        "44 24 28 4c 89 00 4c 89 48 08 48 8d 54 24 40",
+        "55 41 56 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 45 ?? fe ff ff ff 44 89 cb 48 89 d7 48 89 ce 48 "
+        "8b 85 ?? ?? ?? ?? 4c 89 45 ?? 48 85 c0 74 ?? 48 8b 8d ?? ?? ?? ?? 48 85 c9"), decoration_address, 0, NULL},
     [USER_LOOK] = {"look of a user",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 ce 4d 89 c5 48 89 cd 49 89 d7 49 89 f4 48 89 fb 48 8d 7c 24 "
-        "68 4c 89 c2 ff 15 ?? ?? ?? ?? 83 7c 24 68 ff 74 ?? 48 8d bc 24 f8 00 00 00", user_look, 0, NULL},
+        SYSTEM("55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 ce 4d 89 c5 48 89 cd 49 89 d7 49 89 f4 48 89 fb 48 8d 7c 24 "
+        "68 4c 89 c2 ff 15 ?? ?? ?? ?? 83 7c 24 68 ff 74 ?? 48 8d bc 24 f8 00 00 00",
+        "55 41 57 41 56 41 55 41 54 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 66 44 0f 7f 85 ?? ?? ?? ?? 66 0f 7f "
+        "bd ?? ?? ?? ?? 66 0f 7f b5 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff ff ff 4d 89 ce 4c 89 c7 48 89 d3 48 89 ce 4c 8b bd "
+        "?? ?? ?? ?? 48 8d 4d 48 4d 89 f8"), user_look, 0, NULL},
 };
 static _Atomic(Decoration *) decorations; // Ends with a zero. An old list is not freed, it may be in use.
 static _Thread_local uint64_t last_picture; // If it is one of ours.
@@ -240,12 +252,12 @@ static void *read_profile(void *out, const Reader *reader) {
     return out;
 }
 
-static void *new_picture(uint64_t *out, Picture *picture, const void *other, int option, float width, float height) {
+static void *new_picture(uint64_t *out, Picture *picture, float width, float height, const void *other, int option) {
     const size_t mark = sizeof MARK - 1;
     const char *url = picture->at + (picture->kind == 0x19 ? 16 : 0); // After the counters of an Arc<str>.
     int ours = (picture->kind == 0x18 || picture->kind == 0x19) && picture->len > mark && !memcmp(url + picture->len - mark, MARK, mark);
     if (ours) picture->moves = 1;
-    ((void *(*)(uint64_t *, Picture *, const void *, int, float, float))pictures[NEW_PICTURE].original)(out, picture, other, option, width, height);
+    ((void *(*)(uint64_t *, Picture *, float, float, const void *, int))pictures[NEW_PICTURE].original)(out, picture, width, height, other, option);
     last_picture = ours ? out[1] : 0;
     return out;
 }
