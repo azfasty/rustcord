@@ -31,7 +31,8 @@ enum { FRIEND = 'f', REQUEST = 'r', SERVER = 's', GROUP = 'g' }; // How the file
 typedef struct { uint64_t id; int kind; char *name; Span people; } Known; // The name can be NULL. The people are only there for ready().
 typedef struct { Known *at; size_t count, capacity; } List;
 static List known;
-static uint64_t account, own[32]; // What you removed yourself.
+uint64_t rustcord_account;
+static uint64_t own[32]; // What you removed yourself.
 static size_t next_own;
 static int changed; // Since the file was written.
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -145,13 +146,13 @@ static void clear(List *list) {
 
 static void file_path(char path[4096]) {
     char name[64];
-    snprintf(name, sizeof name, "relationships-%" PRIu64 ".txt", account);
+    snprintf(name, sizeof name, "relationships-%" PRIu64 ".txt", rustcord_account);
     rustcord_path(path, name);
 }
 
 static void save(void) {
     char path[4096], temporary[4100];
-    if (!account || !changed) return;
+    if (!rustcord_account || !changed) return;
     file_path(path);
     if (!rustcord_enabled[RELATIONSHIP_NOTIFIER]) { unlink(path), changed = 0; return; } // Or it would later tell old news.
     snprintf(temporary, sizeof temporary, "%s.new", path);
@@ -217,8 +218,8 @@ static void ready(Span json) {
     uint64_t id = number(get(get(json, "user"), "id"));
     List now = {0};
     if (!id || !is_array(friends) || !is_array(servers) || !is_array(groups)) return;
-    if (id != account) {
-        account = id;
+    if (id != rustcord_account) {
+        rustcord_account = id;
         clear(&known);
         if (rustcord_enabled[RELATIONSHIP_NOTIFIER]) known = load();
     }

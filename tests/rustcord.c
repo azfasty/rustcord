@@ -14,6 +14,7 @@ void rustcord_start_clear_urls(void) {}
 void rustcord_start_anonymise_file_names(void) {}
 void rustcord_start_platform_viewer(void) {}
 void rustcord_start_relationship_notifier(void) {}
+void rustcord_start_call_timer(void) {}
 
 // Functions to find: each adds a number to its argument.
 #define ADD(name, n) \
@@ -21,10 +22,10 @@ void rustcord_start_relationship_notifier(void) {}
     "push %rbx\n.byte 0x48, 0x81, 0xec\n.long 0x90\nlea " #n "(%rdi), %rax\nadd $0x90, %rsp\npop %rbx\nret\n.cfi_endproc\n"
 __asm__(".text\n" ADD("one", 0x11) ADD("two", 0x22) ADD("twin", 0x33) ADD("other_twin", 0x33));
 size_t one(size_t), two(size_t), twin(size_t), other_twin(size_t);
-// A function that calls another through a pointer, gives it an address, then ends in it.
+// A function that calls another through a pointer, gives it an address, then ends in it. A direct call follows.
 void caller(void);
 extern void *callee;
-__asm__(".text\n.globl caller\n.type caller, @function\ncaller:\nnop\ncall *callee(%rip)\nlea callee(%rip), %rdi\njmp *callee(%rip)\n.data\n.globl callee\ncallee: .quad twin\n.text\n");
+__asm__(".text\n.globl caller\n.type caller, @function\ncaller:\nnop\ncall *callee(%rip)\nlea callee(%rip), %rdi\njmp *callee(%rip)\ncall twin\n.data\n.globl callee\ncallee: .quad twin\n.text\n");
 
 static size_t hook_one(size_t), hook_two(size_t);
 
@@ -66,7 +67,7 @@ int main(void) {
 
     Function with_call = {.original = (void *)caller};
     assert(rustcord_called(&with_call, 7) == &callee && rustcord_called(&with_call, 14) == (void *)twin);
-    assert(rustcord_called(&with_call, 1) == (void *)twin && !rustcord_called(&with_call, 0) && !rustcord_called(&(Function){0}, 1));
+    assert(rustcord_called(&with_call, 1) == (void *)twin && rustcord_called(&with_call, 20) == (void *)twin && !rustcord_called(&with_call, 0) && !rustcord_called(&(Function){0}, 1));
 
     // Bytes that the data has twice. They are made here, or the text to search would be a third.
     static char copies[2][16] = {"_wice", "_wice"};

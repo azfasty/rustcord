@@ -1,10 +1,12 @@
 #pragma once
 #include <stddef.h>
+#include <stdint.h>
 
 // The first two are on the RustCord page of the settings, the others on the Plugins page.
-enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, PLUGINS };
+enum { CUSTOM_CSS, BLOCK_ANALYTICS, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, PLUGINS };
 #pragma GCC visibility push(hidden)
 extern int rustcord_enabled[PLUGINS];
+extern uint64_t rustcord_account; // The id of the user, or 0 until Discord connects.
 
 // One of Discord's functions. The code is how it starts, where ?? is any byte: addresses change with
 // each version. A hook gets the calls made through pointers. If there are direct calls too, moved is
@@ -55,4 +57,5 @@ void rustcord_start_clear_urls(void);
 void rustcord_start_anonymise_file_names(void);
 void rustcord_start_platform_viewer(void);
 void rustcord_start_relationship_notifier(void);
+void rustcord_start_call_timer(void);
 #pragma GCC visibility pop

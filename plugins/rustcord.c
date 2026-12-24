@@ -129,6 +129,7 @@ void *rustcord_called(const Function *function, size_t offset) {
     const unsigned char *at = (const unsigned char *)function->original + offset;
     int32_t distance;
     if (!function->original) return NULL;
+    if (at[0] == 0xe8) { memcpy(&distance, at + 1, sizeof distance); return (void *)(at + 5 + distance); }
     int points = at[0] == 0x48 && at[1] == 0x8d && at[2] == 0x3d; // An address given to a function.
     if (!points && (at[0] != 0xff || (at[1] != 0x15 && at[1] != 0x25))) return NULL; // Not a call through a pointer.
     at += points ? 7 : 6;
@@ -256,6 +257,7 @@ __attribute__((constructor)) static void start(void) {
     rustcord_start_anonymise_file_names();
     rustcord_start_platform_viewer();
     rustcord_start_relationship_notifier();
+    rustcord_start_call_timer();
     if (!*broken) { fputs("RustCord: ready\n", stderr); return; }
     snprintf(text, sizeof text, "Discord changed. These do not fully work until RustCord is updated: %s.", broken);
     rustcord_notify(text);

@@ -99,6 +99,7 @@ RustCord downloads this list from GitHub when Discord starts, and again at most 
 | SendTimestamps | off | Turns a time in backticks, such as `14:30`, into one that everyone sees in their own time zone |
 | PlatformViewer | on | Shows next to names if people are on a computer, a phone, a browser, a console or a VR headset. The color of each icon is their status there |
 | RelationshipNotifier | on | Sends a notification when a friend removes you, or when you are removed from a server or a group. If Discord was closed, it tells you when it starts |
+| CallTimer | on | Shows for how long you have been in a voice channel or a call, next to "Voice Connected" |
 
 ### MessageLogger
 
