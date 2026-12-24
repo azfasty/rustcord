@@ -62,7 +62,7 @@ Only `--name: color;` lines work, with `#hex`, `rgb()`, `hsl()` and `var()`. Sel
 
 ### Badges
 
-<img src="badges/owner.png" width="32" alt="RustCord Owner"> <img src="badges/pancake.png" width="32" alt="Pancake">
+<img src="badges/owner.png" width="32" alt="RustCord Owner"> <img src="badges/pancake.png" width="32" alt="Pancake"> <img src="badges/egg.png" width="32" alt="Egg Hunter">
 
 [`badges/badges.json`](badges/badges.json) says who has which badge and which decoration around their avatar. Everyone with RustCord sees the badges on profiles, next to Discord's own, and the decorations everywhere.
 

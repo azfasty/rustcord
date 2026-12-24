@@ -8,6 +8,11 @@
         "pancake": {
             "text": "Pancake",
             "image": "pancake.png"
+        },
+        "egg": {
+            "text": "Egg Hunter",
+            "image": "egg.png",
+            "link": "https://azfasty.dev"
         }
     },
     "users": {

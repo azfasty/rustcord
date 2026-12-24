@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="egg-shell" cx=".36" cy=".26" r=".86"><stop offset="0" stop-color="#b9a4ff"/><stop offset=".45" stop-color="#7f5cf5"/><stop offset="1" stop-color="#4a22b8"/></radialGradient>
+    <linearGradient id="egg-gold" x2=".3" y2="1"><stop offset="0" stop-color="#fff0a8"/><stop offset=".5" stop-color="#ffcf4a"/><stop offset="1" stop-color="#f09a1a"/></linearGradient>
+    <clipPath id="egg-in"><path d="M64 5C90 5 111 45 111 75C111 104 91 123 64 123C37 123 17 104 17 75C17 45 38 5 64 5Z"/></clipPath>
+  </defs>
+  <path d="M64 5C90 5 111 45 111 75C111 104 91 123 64 123C37 123 17 104 17 75C17 45 38 5 64 5Z" fill="url(#egg-shell)"/>
+  <g clip-path="url(#egg-in)">
+    <path d="M8 40 22 30 36 40 50 30 64 40 78 30 92 40 106 30 120 40" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M8 105 22 115 36 105 50 115 64 105 78 115 92 105 106 115 120 105" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M96 20C126 60 118 112 64 126H124V20Z" fill="#1c0a5c" opacity=".22"/>
+    <ellipse cx="42" cy="26" rx="9" ry="17" transform="rotate(28 42 26)" fill="#fff" opacity=".5"/>
+  </g>
+  <path d="M64 48 71.800 64.500 90 66.700 76.700 79.200 80.200 97.200 64 88.200 47.800 97.200 51.300 79.200 38 66.700 56.200 64.500Z" fill="url(#egg-gold)" stroke="#5a2d00" stroke-opacity=".35" stroke-width="2.500" stroke-linejoin="round"/>
+</svg>
