@@ -32,9 +32,10 @@ static void fake_add(Node *out, void *bar, IconButton *button) {
 static uint64_t shown;
 static void *fake_help(void *out, void *bar, const Help *help) { assert(help->app); shown = *(uint64_t *)bar, helped++; return out; }
 static void *fake_state(void *w, void *a) { assert(w == &window && a == &app); return state; }
-static Handle fake_handle(void *s) { assert(s == state); return (Handle){11, 12}; }
-static int fake_mark(void *client, Handle handle, uint64_t folder, const uint64_t *servers, size_t count, const char *action, size_t len, void *a) {
-    assert(client == state + 0x20 && handle.at == 11 && handle.functions == 12 && !folder && count == 3 && servers[0] == 100 && servers[2] == 102);
+static void fake_handle(void) {}
+Pair rustcord_pair(void *function, const uint64_t with[6]) { assert(function == (void *)fake_handle && with[0] == (uint64_t)state); return (Pair){{11, 12}}; }
+static int fake_mark(void *client, uint64_t handle, uint64_t handle_functions, uint64_t folder, const uint64_t *servers, size_t count, const char *action, size_t len, void *a) {
+    assert(client == state + 0x20 && handle == 11 && handle_functions == 12 && !folder && count == 3 && servers[0] == 100 && servers[2] == 102);
     assert(len == 16 && !memcmp(action, "mark-folder-read", len) && a == &app);
     return marked++;
 }

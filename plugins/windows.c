@@ -136,7 +136,8 @@ void *rustcord_called(const Function *function, size_t offset) {
     if (!points && at[0] != 0xe8 && at[0] != 0xe9) return NULL; // Not a call.
     at += points ? 7 : 5;
     memcpy(&distance, at - 4, sizeof distance);
-    return (void *)(at + distance);
+    for (const Part *part = program.parts; part < program.parts + program.count; part++) if ((char *)at + distance >= part->start && (char *)at + distance < part->end) return (void *)(at + distance);
+    return NULL; // These bytes were in the middle of an instruction.
 }
 
 // Rust gives both values in registers, which C cannot do on Windows.

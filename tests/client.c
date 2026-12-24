@@ -23,6 +23,7 @@ static void point(void *code_and_table, const void *poll, size_t size) {
 }
 static int state_number;
 int rustcord_number(const Function *function, const char *code) { assert(function == &functions[READ_STATE] && *code); return state_number; }
+Pair rustcord_pair(void *function, const uint64_t with[6]) { return ((Pair (*)(uint64_t))function)(with[0]); }
 static void *nothing(void *app) { (void)app; return NULL; }
 void *rustcord_called(const Function *function, size_t offset) {
     if (function->original == launch_code) return offset == 0x19 ? launcher.code : NULL;

@@ -20,17 +20,23 @@ static void *read_ready(void *out, Source *source);
 static void *send_request(void *out, Request *request, void *context);
 static Function functions[] = {
     {"everything from JSON",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 f3 49 89 fe 48 89 f7 48 c7 c6 ff ff ff ff ff 15 ?? ?? ?? ?? 80 "
+        SYSTEM("55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 f3 49 89 fe 48 89 f7 48 c7 c6 ff ff ff ff ff 15 ?? ?? ?? ?? 80 "
         "bb 3a 01 00 00 0f 0f 85|"
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 50 48 89 f3 49 89 fe 48 89 f7 48 c7 c6 ff ff "
-        "ff ff ff 15 ?? ?? ?? ?? 80 bb 3a 01 00 00 0f 0f 85", read_ready, 0, NULL},
+        "ff ff ff 15 ?? ?? ?? ?? 80 bb 3a 01 00 00 0f 0f 85",
+        "55 41 57 41 56 41 55 41 54 56 57 53 b8 ?? ?? 00 00 e8 ?? ?? ?? ?? 48 29 c4 48 8d ac 24 80 00 00 00 48 c7 85 ?? ?? ?? "
+        "?? fe ff ff ff 48 89 ce c6 85 ?? ?? ?? ?? 01 c6 85 ?? ?? ?? ?? 01 c6 85 ?? ?? ?? ?? 01 48 89 95 ?? ?? ?? ?? 48 89 d1 "
+        "48 c7 c2 ff ff ff ff e8 ?? ?? ?? ?? 90 48 8b 95 ?? ?? ?? ?? 80 ba 3a 01 00 00 0f 0f 85"), read_ready, 0, NULL},
     {"send a request",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 48 81 ec ?? ?? ?? ?? 49 89 d4 48 89 f3 49 89 "
+        SYSTEM("55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 48 81 ec ?? ?? ?? ?? 49 89 d4 48 89 f3 49 89 "
         "fe 0f b6 86 ?? 01 00 00 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 4c 89 64 24 08 66 c7 83 "
         "?? 01 00 00 01 00 4c 8d bb ?? 01 00 00 48 8d ab ?? 01 00 00 ba 68 01 00 00|"
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 d4 48 89 f3 49 89 fe 0f b6 86 ?? 01 00 00 48 8d 0d ?? ?? ?? ?? "
         "48 63 04 81 48 01 c8 ff e0 4c 89 64 24 10 45 31 ff 44 88 bb ?? 01 00 00 66 c7 83 ?? 01 00 00 01 01 4c 8d ab ?? 01 00 00 "
-        "48 8d ab ?? 01 00 00 ba 68 01 00 00", send_request, 0, NULL},
+        "48 8d ab ?? 01 00 00 ba 68 01 00 00",
+        "55 41 57 41 56 41 54 56 57 53 b8 ?? ?? 00 00 e8 ?? ?? ?? ?? 48 29 c4 48 8d ac 24 80 00 00 00 48 c7 85 ?? ?? ?? ?? fe "
+        "ff ff ff 4c 89 c6 49 89 d7 48 89 cb 0f b6 82 ?? 01 00 00 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 48 89 95 ?? ?? ?? "
+        "?? ff e0 66 41 c7 87 ?? 01 00 00 01 00 4d 8d b7 ?? 01 00 00 4d 8d a7 ?? 01 00 00 41 b8 68 01 00 00"), send_request, 0, NULL},
 };
 static int started; // Where a request keeps what is done: the function starts by reading it.
 
@@ -330,7 +336,7 @@ static void *on_event(void *out, void *state, Event *event, void *extra) {
 
 void rustcord_start_relationship_notifier(void) {
     if (rustcord_find(plugins, functions, 2)) return;
-    started = rustcord_number(&functions[1], "0f b6 86");
+    started = rustcord_number(&functions[1], SYSTEM("0f b6 86", "0f b6 82"));
     if (!started) { rustcord_missing(plugins, "what is done of a request"); return; }
     for (size_t i = 0; i < EVENTS; i++)
         if (!(events[i].original = rustcord_on(events[i].name, on_event))) { rustcord_missing(plugins, events[i].name); return; }

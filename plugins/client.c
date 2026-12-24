@@ -26,40 +26,52 @@ enum { REFUSED = 1, ACCEPTED = -1, PENDING = -2 };
 
 static void *poll_call(void *out, Call *call, void **context);
 static void finish_update(void *app);
-static Pair receive_input(void *window, const void *input);
+static SYSTEM(Pair, void) receive_input(void *window, const void *input);
 enum { CALL, RUN, MORE_RUN = RUN + 4, LAUNCH = MORE_RUN, FINISH_UPDATE = LAUNCH + 32, RECEIVE_INPUT, SHOW, CLIENT, READ_STATE, WINDOW_STATE, FUNCTIONS };
 static Function functions[FUNCTIONS] = {
     [CALL] = {"send a request to its server",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec 00 10 00 00 48 c7 04 24 00 00 00 00 48 81 ec 00 10 00 00 48 c7 04 24 00 00 00 00 "
+        SYSTEM("55 41 57 41 56 41 55 41 54 53 48 81 ec 00 10 00 00 48 c7 04 24 00 00 00 00 48 81 ec 00 10 00 00 48 c7 04 24 00 00 00 00 "
         "48 83 ec ?? 49 89 d7 48 89 f3 49 89 fe 0f b6 46 51 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 c6 43 50 01 4c 8b 63 "
         "28 0f b6 6b 38 83 fd 0a|"
         "55 41 57 41 56 41 55 41 54 53 48 81 ec 00 10 00 00 48 c7 04 24 00 00 00 00 48 81 ec 00 10 00 00 48 c7 04 24 00 00 00 00 "
         "48 81 ec ?? ?? 00 00 49 89 d7 48 89 f3 49 89 fe 0f b6 46 51 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 c6 43 50 01 "
-        "4c 8b 63 28 0f b6 6b 38 83 fd 0a", poll_call, 0, NULL},
+        "4c 8b 63 28 0f b6 6b 38 83 fd 0a",
+        "55 41 57 41 56 41 55 41 54 56 57 53 b8 ?? ?? 00 00 e8 ?? ?? ?? ?? 48 29 c4 48 8d ac 24 80 00 00 00 48 c7 85 ?? ?? ?? "
+        "?? fe ff ff ff 4c 89 c7 49 89 d1 48 89 ce 0f b6 42 51 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 48 89 95 ?? ?? ?? ?? "
+        "ff e0 41 c6 41 50 01 49 8b 59 28 45 0f b6 71 38 41 83 fe 0a"), poll_call, 0, NULL},
     // Several copies of the same.
     [RUN ... MORE_RUN - 1] = {NULL,
-        "50 48 89 f7 48 8d 05 ?? ?? ?? ?? 48 89 d6 48 89 c2 ff 15 ?? ?? ?? ?? 48 89 e7 48 89 07 ff 15 ?? ?? ?? ?? 58 c3", NULL, 0, NULL},
+        SYSTEM("50 48 89 f7 48 8d 05 ?? ?? ?? ?? 48 89 d6 48 89 c2 ff 15 ?? ?? ?? ?? 48 89 e7 48 89 07 ff 15 ?? ?? ?? ?? 58 c3",
+        "48 83 ec 28 4c 89 c0 48 89 d1 4c 8d 05 ?? ?? ?? ?? 48 89 c2 e8 ?? ?? ?? ?? 48 8d 4c 24 20 48 89 01 e8 ?? ?? ?? ?? 90 "
+        "48 83 c4 28 c3"), NULL, 0, NULL},
     // Each gets one thing from the server and only needs an account.
     [LAUNCH ... FINISH_UPDATE - 1] = {NULL,
-        "48 81 ec ?? ?? 00 00 48 8d 44 24 08 48 89 38 c6 80 ?? ?? 00 00 00 48 89 c7 ff 15 ?? ?? ?? ?? 48 81 c4 ?? ?? 00 00 c3", NULL, 0, NULL},
+        SYSTEM("48 81 ec ?? ?? 00 00 48 8d 44 24 08 48 89 38 c6 80 ?? ?? 00 00 00 48 89 c7 ff 15 ?? ?? ?? ?? 48 81 c4 ?? ?? 00 00 c3",
+        "48 81 ec ?? ?? 00 00 48 8d 44 24 28 48 89 08 c6 80 ?? ?? 00 00 00 48 89 c1 e8 ?? ?? ?? ?? 90 48 81 c4 ?? ?? 00 00 c3"), NULL, 0, NULL},
     [FINISH_UPDATE] = {"finish an update of the window",
-        "53 48 89 fb 48 8b 87 ?? ?? 00 00 48 83 f8 01 75 ?? 48 89 df e8 ?? ?? ?? ?? 48 8b 83 ?? ?? 00 00 48 ff c8 48 89 83 ?? ?? "
-        "00 00 5b c3", finish_update, 0, NULL},
+        SYSTEM("53 48 89 fb 48 8b 87 ?? ?? 00 00 48 83 f8 01 75 ?? 48 89 df e8 ?? ?? ?? ?? 48 8b 83 ?? ?? 00 00 48 ff c8 48 89 83 ?? ?? "
+        "00 00 5b c3",
+        "56 48 83 ec 20 48 89 ce 48 8b 81 ?? ?? 00 00 48 83 f8 01 75 ?? 48 89 f1 e8 ?? ?? ?? ?? 48 8b 86 ?? ?? 00 00 48 ff c8 "
+        "48 89 86 ?? ?? 00 00 48 83 c4 20 5e c3"), finish_update, 0, NULL},
     [RECEIVE_INPUT] = {"receive the mouse and the keyboard",
-        "41 56 53 48 81 ec a8 00 00 00 48 89 fb 48 8d 57 28 48 8b 46 40 48 89 84 24 80 00 00 00 0f 10 06 0f 10 4e 10 0f 10 56 20 "
-        "0f 10 5e 30 0f 29 5c 24 70 0f 29 54 24 60 0f 29 4c 24 50 0f 29 44 24 40", receive_input, 0, NULL},
+        SYSTEM("41 56 53 48 81 ec a8 00 00 00 48 89 fb 48 8d 57 28 48 8b 46 40 48 89 84 24 80 00 00 00 0f 10 06 0f 10 4e 10 0f 10 56 20 "
+        "0f 10 5e 30 0f 29 5c 24 70 0f 29 54 24 60 0f 29 4c 24 50 0f 29 44 24 40",
+        "55 56 57 48 81 ec e0 00 00 00 48 8d ac 24 80 00 00 00 48 c7 45 58 fe ff ff ff 48 89 ce 4c 8d 41 28 48 8b 42 50 48 89 "
+        "45 10 0f 10 42 40 0f 29 45 00 0f 10 02 0f 10 4a 10 0f 10 52 20 0f 10 5a 30"), receive_input, 0, NULL},
     [SHOW] = {"show a message",
-        "41 57 41 56 41 54 53 48 81 ec 98 00 00 00 89 cb 49 89 f6 49 89 ff 48 8b 42 10 48 89 e6 48 89 46 10 0f 10 02 0f 29 06 4c "
+        SYSTEM("41 57 41 56 41 54 53 48 81 ec 98 00 00 00 89 cb 49 89 f6 49 89 ff 48 8b 42 10 48 89 e6 48 89 46 10 0f 10 02 0f 29 06 4c "
         "8d 64 24 18 4c 89 e7 ff 15 ?? ?? ?? ?? 41 88 5c 24 7b 4c 89 ff 4c 89 f6 4c 89 e2 ff 15 ?? ?? ?? ?? 48 81 c4 98 00 00 00",
+        "41 56 56 57 53 48 81 ec b8 00 00 00 44 89 cb 48 89 d6 48 89 cf 49 8b 40 10 48 8d 54 24 20 48 89 42 10 41 0f 10 00 0f "
+        "29 02 4c 8d 74 24 38 4c 89 f1 e8 ?? ?? ?? ?? 41 88 5e 7b 48 89 f9 48 89 f2 4d 89 f0 e8 ?? ?? ?? ??"),
         NULL, 0, NULL},
     [CLIENT] = {"client of an account",
-        "41 57 41 56 53 49 89 f6 48 89 fb 48 89 d7 ff 15 ?? ?? ?? ?? 48 85 c0 74 ?? 48 89 c7 48 89 de e8 ?? ?? ?? ?? 48 85 c0 74 "
-        "?? 49 89 c7 48 8d 78 20 48 33 58 30 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+        SYSTEM("41 57 41 56 53 49 89 f6 48 89 fb 48 89 d7 ff 15 ?? ?? ?? ?? 48 85 c0 74 ?? 48 89 c7 48 89 de e8 ?? ?? ?? ?? 48 85 c0 74 "
+        "?? 49 89 c7 48 8d 78 20 48 33 58 30 ff 15 ?? ?? ?? ??",
+        "56 57 53 48 83 ec 20 48 89 d7 48 89 ce 4c 89 c1 e8 ?? ?? ?? ?? 48 85 c0 74 ?? 48 89 c1 48 89 f2 e8 ?? ?? ?? ?? 48 85 "
+        "c0 74 ?? 48 89 c3 48 8d 48 20 48 33 70 30"), NULL, 0, NULL},
     [READ_STATE] = {"read the state of a client", // Not called: it tells where a client keeps its state.
-        "41 57 41 56 41 54 53 48 83 ec ?? 49 89 ce 49 89 d7 48 89 fb 48 8b 06 48 8b b0 ?? ?? 00 00 48 83 c6 10", NULL, 0, NULL},
-    [WINDOW_STATE] = {"state of a window",
-        "55 41 57 41 56 41 55 41 54 53 48 83 ec 48 48 89 f3 44 8b a7 ?? ?? 00 00 44 8b af ?? ?? 00 00 0f 10 87 ?? ?? 00 "
-        "00 0f 10 8f ?? ?? 00 00 48 8d 7c 24 20", NULL, 0, NULL},
+        READ_STATE_CODE, NULL, 0, NULL},
+    [WINDOW_STATE] = {"state of a window", WINDOW_STATE_CODE, NULL, 0, NULL},
 };
 static const Future *launched;
 static void *(*all_clients)(void *app);
@@ -201,7 +213,7 @@ static int run(void *self, void **context) {
     (void)self;
     pthread_mutex_lock(&lock);
     if (!wake) {
-        Pair copy = ((Pair (*)(const void *))((void *const *)waker[0])[0])(waker[1]);
+        Pair copy = rustcord_pair(((void *const *)waker[0])[0], (uint64_t[6]){(uint64_t)waker[1]});
         wake = (void *const *)copy.words[0], wake_data = (void *)copy.words[1];
     }
     Request *added = incoming;
@@ -316,9 +328,10 @@ static void show_messages(void *app) {
     is_waiting = 0;
 }
 
-static Pair receive_input(void *window, const void *input) {
+// What it gives is in two registers, so on Windows this one ends with a jump to it, which keeps both.
+static SYSTEM(Pair, void) receive_input(void *window, const void *input) {
     last_input = seconds();
-    return ((Pair (*)(void *, const void *))functions[RECEIVE_INPUT].original)(window, input);
+    SYSTEM(, __attribute__((musttail))) return ((SYSTEM(Pair, void) (*)(void *, const void *))functions[RECEIVE_INPUT].original)(window, input);
 }
 
 // Runs very often, on the thread of the window.
@@ -332,7 +345,7 @@ static void finish_update(void *app) {
 __attribute__((no_sanitize("address")))
 static const Future *given(const unsigned char *code) {
     int32_t distance;
-    for (int i = 0; code && i < 0x40; i++)
+    for (int i = 0; code && i < 0x58; i++)
         if (code[i] == 0x48 && code[i + 1] == 0x8d && code[i + 2] == 0x15) return memcpy(&distance, code + i + 3, 4), (const Future *)(code + i + 7 + distance);
     return NULL;
 }
@@ -340,11 +353,11 @@ static const Future *given(const unsigned char *code) {
 // Whether what is launched makes a call to the server, that it then waits for.
 __attribute__((no_sanitize("address")))
 static int is_call(const Future *future) {
-    static const unsigned char starts[] = {0x41, 0x56, 0x53}; // Of the function that keeps the call in memory.
+    static const char starts[] = SYSTEM("\x41\x56\x53", "\x55\x56\x57"); // Of the function that keeps the call in memory.
     const Function code = {.original = (void *)future->poll};
     for (int i = 0; i < 0x200; i++) {
-        const unsigned char *called = ((unsigned char *)future->poll)[i] == 0xff ? rustcord_called(&code, i) : NULL;
-        const Future *call = called && !memcmp(called, starts, sizeof starts) ? given(called) : NULL;
+        const unsigned char *called = ((unsigned char *)future->poll)[i] == SYSTEM(0xff, 0xe8) ? rustcord_called(&code, i) : NULL;
+        const Future *call = called && !memcmp(called, starts, 3) ? given(called) : NULL;
         if (call && (void *)call->poll == functions[CALL].original) return 1;
     }
     return 0;
@@ -357,10 +370,10 @@ void rustcord_start_client(void) {
         const Future *future = given(rustcord_called(&functions[i], 0x19));
         if (future && is_call(future)) launched = future;
     }
-    state_place = rustcord_number(&functions[READ_STATE], "48 8b 06 48 8b b0");
-    find_client = rustcord_called(&functions[CLIENT], 0x1f);
-    new_message = rustcord_called(&functions[SHOW], 0x2f), add_message = rustcord_called(&functions[SHOW], 0x43);
+    state_place = rustcord_number(&functions[READ_STATE], STATE_PLACE);
+    find_client = rustcord_called(&functions[CLIENT], SYSTEM(0x1f, 0x20));
+    new_message = rustcord_called(&functions[SHOW], SYSTEM(0x2f, 0x31)), add_message = rustcord_called(&functions[SHOW], 0x43);
     if (!functions[RUN].original || !launched || !state_place || !find_client || !new_message || !add_message) { launched = NULL, rustcord_missing(plugins, "start a request"); return; }
-    all_clients = rustcord_called(&functions[CLIENT], 0xe);
+    all_clients = rustcord_called(&functions[CLIENT], SYSTEM(0xe, 0x10));
     rustcord_replace(functions, FUNCTIONS);
 }

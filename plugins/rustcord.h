@@ -35,6 +35,17 @@ void *rustcord_called(const Function *function, size_t offset);
 // Calls one of Discord's functions that gives two values at once, with up to six arguments.
 typedef struct { uint64_t words[2]; } Pair;
 Pair rustcord_pair(void *function, const uint64_t arguments[6]);
+// Two functions that several plugins need. The second one is not called: it tells where a client keeps its state.
+#define WINDOW_STATE_CODE \
+    SYSTEM("55 41 57 41 56 41 55 41 54 53 48 83 ec 48 48 89 f3 44 8b a7 ?? ?? 00 00 44 8b af ?? ?? 00 00 0f 10 87 ?? ?? 00 " \
+    "00 0f 10 8f ?? ?? 00 00 48 8d 7c 24 20", \
+    "41 57 41 56 56 57 55 53 48 83 ec ?? 48 89 d6 8b a9 ?? ?? 00 00 44 8b b9 ?? ?? 00 00 0f 10 81 ?? ?? 00 00 0f 10 89 ?? " \
+    "?? 00 00 48 8d 4c 24 40")
+#define READ_STATE_CODE \
+    SYSTEM("41 57 41 56 41 54 53 48 83 ec ?? 49 89 ce 49 89 d7 48 89 fb 48 8b 06 48 8b b0 ?? ?? 00 00 48 83 c6 10", \
+    "55 41 56 56 57 53 48 83 ec ?? 48 8d 6c 24 60 48 c7 45 f8 fe ff ff ff 4c 89 cf 4c 89 c3 48 89 ce 4c 8b 45 50 48 8b 02 " \
+    "48 8b 90 ?? ?? 00 00 48 83 c2 10")
+#define STATE_PLACE SYSTEM("48 8b 06 48 8b b0", "48 8b 02 48 8b 90")
 // The number that follows some code near the start of a function, such as where Discord keeps something,
 // or 0 if that code is not there.
 int rustcord_number(const Function *function, const char *code);
