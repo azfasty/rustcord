@@ -12,23 +12,35 @@
 #include <unistd.h>
 #include "rustcord.h"
 
-typedef struct { unsigned char bytes[256], known[256]; int len, matches, copy, copies; } Code;
-typedef struct { Function *functions; Code *codes; int count; } Request;
+typedef struct { unsigned char bytes[256], known[256]; int len; } Code;
+typedef struct { Code codes[2]; int matches, copy, copies; } Wanted; // The second code is often empty.
+typedef struct { Function *functions; Wanted *wanted; int count; } Request;
 
 static char broken[256]; // The plugins that miss a function.
 
 static Code parse(const char *text) {
     Code code = {0};
-    for (; text[0] && text[1] && code.len < 256; text += text[2] ? 3 : 2, code.len++) {
+    for (; text[0] && text[0] != '|' && text[1] && code.len < 256; text += text[2] == ' ' ? 3 : 2, code.len++) {
         code.known[code.len] = text[0] == '?' ? 0 : 0xff;
         code.bytes[code.len] = text[0] == '?' ? 0 : strtoul((char[]){text[0], text[1], 0}, NULL, 16);
     }
     return code;
 }
 
-static int is_code(const unsigned char *at, const Code *code) {
-    for (int i = 0; i < code->len; i++) if ((at[i] & code->known[i]) != code->bytes[i]) return 0;
-    return 1;
+static Wanted parse_all(const char *text) {
+    const char *other = strchr(text, '|');
+    return (Wanted){.codes = {parse(text), parse(other ? other + 1 : "")}};
+}
+
+// Returns the length of the one that is there.
+static int is_code(const unsigned char *at, const unsigned char *end, const Wanted *wanted) {
+    for (const Code *code = wanted->codes; code < wanted->codes + 2; code++) {
+        int i = 0;
+        if (end - at < code->len) continue;
+        while (i < code->len && (at[i] & code->known[i]) == code->bytes[i]) i++;
+        if (i == code->len) return i;
+    }
+    return 0;
 }
 
 // Only looks where functions start, which the program lists for its error handling.
@@ -50,9 +62,8 @@ static int find(struct dl_phdr_info *info, size_t size, void *data) {
         const unsigned char *at = list + entries[i][0];
         if (at < start || at >= end) continue;
         for (int n = 0; n < request->count; n++) {
-            Code *code = &request->codes[n];
-            if (end - at < code->len || !is_code(at, code)) continue;
-            if (code->matches++ == code->copy) request->functions[n].original = (void *)at;
+            Wanted *wanted = &request->wanted[n];
+            if (is_code(at, end, wanted) && wanted->matches++ == wanted->copy) request->functions[n].original = (void *)at;
         }
     }
     return 1; // The first object is the main program.
@@ -64,16 +75,17 @@ void rustcord_missing(const char *plugin, const char *name) {
 }
 
 int rustcord_find(const char *plugin, Function *functions, int count) {
-    Code codes[count];
+    Wanted wanted[count];
     int missing = 0;
     for (int n = 0; n < count; n++) {
-        codes[n] = parse(functions[n].code), functions[n].original = NULL;
-        for (int i = 0; i < count; i++) if (!strcmp(functions[i].code, functions[n].code)) codes[n].copies++, codes[n].copy += i < n;
+        wanted[n] = parse_all(functions[n].code), functions[n].original = NULL;
+        for (int i = 0; i < count; i++) if (!strcmp(functions[i].code, functions[n].code)) wanted[n].copies++, wanted[n].copy += i < n;
     }
-    dl_iterate_phdr(find, &(Request){functions, codes, count});
+    dl_iterate_phdr(find, &(Request){functions, wanted, count});
     for (int n = 0; n < count; n++) {
-        if (codes[n].matches == codes[n].copies) continue;
+        if (wanted[n].matches && wanted[n].matches <= wanted[n].copies) continue;
         functions[n].original = NULL; // Calling the wrong one would crash.
+        if (!functions[n].name) continue;
         rustcord_missing(plugin, functions[n].name);
         missing++;
     }
@@ -138,6 +150,15 @@ void *rustcord_called(const Function *function, size_t offset) {
     return points ? (void *)(at + distance) : *(void *const *)(at + distance);
 }
 
+__attribute__((no_sanitize("address")))
+int rustcord_number(const Function *function, const char *code) {
+    const Wanted wanted = parse_all(code);
+    const unsigned char *at = function->original;
+    for (int i = 0, len, number; at && i < 0x200; i++)
+        if ((len = is_code(at + i, at + i + 256, &wanted))) return memcpy(&number, at + i + len, sizeof number), number;
+    return 0;
+}
+
 typedef struct { const char *previous; const void *bytes; size_t len; char *found; } Search;
 
 __attribute__((no_sanitize("address")))
@@ -165,47 +186,65 @@ void rustcord_write(void *at, const void *bytes, size_t len) {
     if (!mprotect((void *)first, (uintptr_t)at + len - first, PROT_READ | PROT_WRITE)) memcpy(at, bytes, len);
 }
 
-// Discord's table of events, found by four that follow each other.
+// Two of Discord's tables: its events, found by four that follow each other, and its icons, found by the first two.
 typedef struct { const char *name; size_t len; EventHandler handler; } Entry;
+typedef struct { const char *name; size_t len; uint64_t drawing[8]; } Icon;
 static struct dl_phdr_info program;
 static Entry *events;
+static const Icon *icons;
 
 __attribute__((no_sanitize("address")))
-static int is_event(const Entry *entry) {
-    for (int i = 0; i < program.dlpi_phnum && entry->len > 2 && entry->len < 64; i++) {
+static int is_text(const char *text, size_t len) {
+    for (int i = 0; i < program.dlpi_phnum && len && len < 64; i++) {
         const ElfW(Phdr) *ph = &program.dlpi_phdr[i];
-        uintptr_t start = program.dlpi_addr + ph->p_vaddr, name = (uintptr_t)entry->name;
-        if (ph->p_type == PT_LOAD && name >= start && name + entry->len <= start + ph->p_memsz)
-            return strspn(entry->name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") >= entry->len;
+        uintptr_t start = program.dlpi_addr + ph->p_vaddr, end = start + ph->p_memsz, at = (uintptr_t)text;
+        if (ph->p_type == PT_LOAD && at >= start && at < end && len <= end - at) return 1;
     }
     return 0;
 }
 
 __attribute__((no_sanitize("address")))
-static int is_named(const Entry *entry, const char *name) { return entry->len == strlen(name) && is_event(entry) && !memcmp(entry->name, name, entry->len); }
+static int is_event(const Entry *entry) {
+    return entry->len > 2 && is_text(entry->name, entry->len) && strspn(entry->name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") >= entry->len;
+}
 
 __attribute__((no_sanitize("address")))
-static int find_events(struct dl_phdr_info *info, size_t size, void *data) {
+static int is_named(const char *text, size_t len, const char *name) { return len == strlen(name) && is_text(text, len) && !memcmp(text, name, len); }
+
+__attribute__((no_sanitize("address")))
+static int find_tables(struct dl_phdr_info *info, size_t size, void *data) {
+    static const char *const names[] = {"MESSAGE_CREATE", "MESSAGE_DELETE", "MESSAGE_DELETE_BULK", "MESSAGE_UPDATE"};
     (void)size, (void)data;
     program = *info;
-    for (int i = 0; i < info->dlpi_phnum && !events; i++) {
+    for (int i = 0; i < info->dlpi_phnum; i++) {
         const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
         if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
         uintptr_t at = (info->dlpi_addr + ph->p_vaddr + 7) & ~7ul, end = info->dlpi_addr + ph->p_vaddr + ph->p_filesz;
-        for (; at + 4 * sizeof(Entry) <= end && !events; at += 8) {
+        for (; at + 2 * sizeof(Icon) <= end && (!events || !icons); at += 8) {
             Entry *entry = (Entry *)at;
-            if (is_named(entry, "MESSAGE_CREATE") && is_named(entry + 1, "MESSAGE_DELETE") && is_named(entry + 2, "MESSAGE_DELETE_BULK") && is_named(entry + 3, "MESSAGE_UPDATE")) events = entry;
+            const Icon *icon = (const Icon *)at;
+            int same = 0;
+            while (same < 4 && is_named(entry[same].name, entry[same].len, names[same])) same++;
+            if (same == 4) events = entry;
+            if (is_named(icon[0].name, icon[0].len, "A") && is_named(icon[1].name, icon[1].len, "Accessibility")) icons = icon;
         }
     }
     return 1; // The first object is the main program.
 }
 
 __attribute__((no_sanitize("address")))
+int rustcord_icon(const char *name) {
+    if (!program.dlpi_phdr) dl_iterate_phdr(find_tables, NULL);
+    for (int i = 0; icons && i < NO_ICON && is_text(icons[i].name, icons[i].len); i++) if (is_named(icons[i].name, icons[i].len, name)) return i;
+    return NO_ICON;
+}
+
+__attribute__((no_sanitize("address")))
 EventHandler rustcord_on(const char *event, EventHandler handler) {
-    if (!events) dl_iterate_phdr(find_events, NULL);
+    if (!program.dlpi_phdr) dl_iterate_phdr(find_tables, NULL);
     for (int step = -1; events && step < 2; step += 2)
         for (Entry *entry = events; is_event(entry); entry += step) {
-            if (!is_named(entry, event)) continue;
+            if (!is_named(entry->name, entry->len, event)) continue;
             EventHandler before = entry->handler;
             rustcord_write(&entry->handler, &handler, sizeof handler);
             return before;

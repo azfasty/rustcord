@@ -4,9 +4,10 @@
 #include <assert.h>
 
 int rustcord_enabled[PLUGINS] = {[RELATIONSHIP_NOTIFIER] = 1};
-static int not_found, absent, missing, replaced;
+static int place, not_found, absent, missing, replaced;
 int rustcord_find(const char *plugin, Function *list, int count) { (void)plugin; assert(list == functions && count == 2); return not_found; }
 void rustcord_replace(Function *list, int count) { assert(list == functions && count == 2); replaced++; }
+int rustcord_number(const Function *function, const char *code) { assert(function == &functions[1] && *code); return place; }
 void rustcord_missing(const char *plugin, const char *name) { (void)plugin, (void)name; missing++; }
 static char folder[] = "/tmp/rustcord-test-XXXXXX";
 void rustcord_path(char out[4096], const char *name) { snprintf(out, 4096, "%s/%s", folder, name); }
@@ -55,14 +56,15 @@ static void connect_with(const char *json) {
     free(exact);
 }
 
+typedef struct { Request start; char unknown[0xb0]; char started; } Longer;
 static int sent;
 static void *fake_send(void *out, Request *request, void *context) { (void)request, (void)context; sent++; return out; }
-static void request(int method, int started, const char *url) {
+static void request(int method, int is_started, const char *url) {
     size_t len = strlen(url);
     char *exact = malloc(len);
     memcpy(exact, url, len);
     int before = sent;
-    assert(!send_request(NULL, &(Request){.url = exact, .len = len, .method = method, .started = started}, NULL) && sent == before + 1);
+    assert(!send_request(NULL, (Request *)&(Longer){{.url = exact, .len = len, .method = method}, {0}, is_started}, NULL) && sent == before + 1);
     free(exact);
 }
 
@@ -100,6 +102,9 @@ int main(void) {
     assert(!rustcord_servers(1, &none) && !none);
     assert(mkdtemp(folder));
     functions[0].original = fake_read, functions[1].original = fake_send;
+    rustcord_start_relationship_notifier();
+    assert(!replaced && missing == 1);
+    place = offsetof(Longer, started), missing = 0;
     rustcord_start_relationship_notifier();
     assert(replaced == 1 && !missing);
 

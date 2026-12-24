@@ -244,7 +244,7 @@ static Vec *dm_menu(Vec *out, uint64_t channel, size_t flag, void *context);
 static Vec *conversation_menu(Vec *out, void *items, size_t count, const uint64_t *view, void *context, void *(**functions)(void *));
 extern char rustcord_shape_text[], rustcord_shape_line[]; // In assembly, below.
 
-enum { SHAPE_TEXT, SHAPE_LINE, TEXT_LAYOUT, PARSE, PAINT_IMAGE, REMOVE, MESSAGE_MENU, CHANNEL_MENU, DM_MENU, CONVERSATION_MENU, NEW_ITEM, GROW, GLOBAL, LOOKUP, DISPATCH, LOCK, COMMIT, NOTIFY, FUNCTIONS };
+enum { SHAPE_TEXT, SHAPE_LINE, TEXT_LAYOUT, PARSE, PAINT_IMAGE, REMOVE, MESSAGE_MENU, CHANNEL_MENU, DM_MENU, CONVERSATION_MENU, NEW_ITEM, GROW, GLOBAL, LOOKUP, DISPATCH, LOCK, COMMIT, NOTIFY, DROP_IDS, FUNCTIONS };
 // The menus and the layout start with 17 bytes that can be moved: six pushes, then the stack pointer.
 __attribute__((visibility("hidden"))) Function rustcord_functions[FUNCTIONS] = {
     [SHAPE_TEXT] = {"shape a text",
@@ -263,12 +263,14 @@ __attribute__((visibility("hidden"))) Function rustcord_functions[FUNCTIONS] = {
         "8d 74 24 08 ff 15 ?? ?? ?? ??", parse_hook, 0, NULL},
     [PAINT_IMAGE] = {"paint an image",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 cd 4c 89 c3 49 89 cf 49 89 d4 49 89 fe 4c 89 84 24 "
-        "68 02 00 00", paint_image, 0, NULL},
+        "?? ?? 00 00|"
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 cd 4c 89 c3 48 89 8c 24 ?? ?? 00 00 49 89 d4 49 89 fe 4c 89 84 "
+        "24 ?? ?? 00 00", paint_image, 0, NULL},
     [REMOVE] = {"remove a message",
         "53 48 83 ec 20 48 89 fb ff 15 ?? ?? ?? ?? 48 b8 0e 00 00 00 00 00 00 80 48 89 04 24 48 89 e6", remove_hook, 0, NULL},
     [MESSAGE_MENU] = {"menu of a message",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 48 81 ec ?? ?? ?? ?? 4c 89 c5 49 "
-        "89 cc 48 89 54 24 28 48 89 74 24 30 48 89 7c 24 08", message_menu, 17, NULL},
+        "89 cc 48 89 54 24 28 48 89 74 24 30 48 89 7c 24 ?? f3 0f 11 84 24", message_menu, 17, NULL},
     [CHANNEL_MENU] = {"menu of a channel",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 48 81 ec ?? ?? ?? ?? 4d 89 cf 4c "
         "89 c3 49 89 cd 48 89 d5 49 89 f6", channel_menu, 17, NULL},
@@ -299,6 +301,9 @@ __attribute__((visibility("hidden"))) Function rustcord_functions[FUNCTIONS] = {
     [NOTIFY] = {"notify of a change",
         "41 56 53 48 81 ec ?? ?? ?? ?? 48 89 fb 4c 8d 74 24 08 ba b0 00 00 00 4c 89 f7 ff 15 ?? ?? ?? ?? 48 89 df 4c "
         "89 f6 31 d2 e8 ?? ?? ?? ?? 48 81 c4 b8 00 00 00", NULL, 0, NULL},
+    [DROP_IDS] = {"forget the ids of the elements being drawn", // Not called: it tells where the window keeps them.
+        "41 57 41 56 41 54 53 50 4c 8b 37 48 8b 5f 08 49 83 be ?? ?? 00 00 21 72 ?? 4d 8d a6 ?? ?? 00 00 4d 8b be ?? ?? 00 00 eb "
+        "?? 4d 8d be ?? ?? 00 00 4d 8d a6 ?? ?? 00 00", NULL, 0, NULL},
 };
 #define ORIGINAL(n) rustcord_functions[n].original
 
@@ -383,6 +388,7 @@ typedef struct { uint64_t tag; const char *at; size_t len; } Text; // A static S
 enum { TOGGLE, CLEAR, CLEAR_CHANNEL };
 typedef struct { size_t strong, weak, action; uint64_t id; } Click; // An Rc<dyn Fn>.
 static void *app; // Phoenix's shared state.
+static int state_place; // In the guard of its lock.
 
 // Sends Phoenix a deletion as if it came from Discord, for edits too: delete_hook applies both. Without
 // the notification, the result would only show at the next event.
@@ -396,7 +402,7 @@ static void send_event(int action, uint64_t channel, const char *json, size_t le
     ((void (*)(void *, void *, const void *))ORIGINAL(LOCK))(guard, &app, &location);
     ((void (*)(void *, const char *, size_t))ORIGINAL(LOOKUP))(&event, name, sizeof name - 1);
     sending = action;
-    ((void (*)(void *, void *, void *, const char *, size_t))ORIGINAL(DISPATCH))(result, *(char **)(guard + 0x18) + 0x10, &event, json, len);
+    ((void (*)(void *, void *, void *, const char *, size_t))ORIGINAL(DISPATCH))(result, *(char **)(guard + state_place) + 0x10, &event, json, len);
     sending = RECEIVED;
     if (*(int64_t *)result == -2) done = (Vec *)(result + 8);
     ((void (*)(void *, void *, void *, void *, Vec *, int, size_t, size_t))ORIGINAL(COMMIT))(effects, &app, guard, notify_changes, done, 0, 1, 0);
@@ -446,8 +452,7 @@ static int on_click(const size_t *click) {
     return 1;
 }
 
-// Discord's numbers for its icons.
-enum { EYE = 0x11f, CLOCK = 0x88, NO_ICON = 0xffff };
+static int eye, clock_icon;
 
 static void add_item(Vec *menu, size_t position, const char *label, int icon, int red, size_t action, uint64_t id) {
     static const struct { void *drop; size_t size, align; int (*call[3])(const size_t *); } functions = {NULL, 16, 8, {on_click, on_click, on_click}};
@@ -480,8 +485,8 @@ static Vec *message_menu(Vec *out, const uint64_t *view, void *target, char *glo
     struct Message *message = &cache[slot(id)];
     if (!id || message->id != id || !is_logged(message) || !can_add_items()) return out;
     app = *(void **)(global + 0x20);
-    if (message->deleted && message->content) add_item(out, out->len, "Toggle Deleted Highlight", EYE, 0, TOGGLE, id);
-    add_item(out, out->len, "Clear Message History", CLOCK, 1, CLEAR, id);
+    if (message->deleted && message->content) add_item(out, out->len, "Toggle Deleted Highlight", eye, 0, TOGGLE, id);
+    add_item(out, out->len, "Clear Message History", clock_icon, 1, CLEAR, id);
     return out;
 }
 
@@ -530,8 +535,9 @@ static void remove_hook(size_t a, size_t b, size_t c, size_t d, size_t e, size_t
 
 // The window keeps the ids of the elements being drawn, 40 bytes each: up to 32 in place, or else
 // elsewhere. Small images stay colored, since they can be avatars or emojis.
+static int ids_place;
 static void *paint_image(char *window, const float *bounds, void *a, void *b, void *image, size_t frame, int grayscale) {
-    const char *ids = window + 0x3c80;
+    const char *ids = window + ids_place;
     size_t count = *(const size_t *)(ids + 0x500);
     if (count > 32) count = *(const size_t *)(ids + 8), ids = *(char *const *)ids;
     pthread_mutex_lock(&lock);
@@ -564,5 +570,10 @@ void rustcord_start_message_logger(void) {
     if (!on_delete || !on_delete_bulk || !on_update) { rustcord_missing("MessageLogger", "table of events"); return; }
     // Works without the menus or the colors too.
     rustcord_find("MessageLogger", rustcord_functions, FUNCTIONS);
+    state_place = rustcord_number(&rustcord_functions[COMMIT], "4d 8b 66") & 0xff; // Only one byte.
+    ids_place = rustcord_number(&rustcord_functions[DROP_IDS], "eb ?? 4d 8d be");
+    if (!state_place) ORIGINAL(COMMIT) = NULL;
+    if (!ids_place) ORIGINAL(PAINT_IMAGE) = NULL;
+    eye = rustcord_icon("Eye"), clock_icon = rustcord_icon("Clock");
     rustcord_replace(rustcord_functions, FUNCTIONS);
 }

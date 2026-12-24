@@ -1,9 +1,13 @@
 #include "../plugins/message-logger.c"
 #include <assert.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 
 int rustcord_enabled[PLUGINS] = {[MESSAGE_LOGGER] = 1};
-int rustcord_find(const char *plugin, Function *list, int count) { (void)plugin, (void)list, (void)count; return 0; }
+static int is_new; // The two versions of Discord that it knows keep things in different places.
+int rustcord_find(const char *plugin, Function *list, int count) { (void)plugin; for (int n = 0; n < count; n++) list[n].original = &is_new; return 0; }
+int rustcord_number(const Function *function, const char *code);
+int rustcord_icon(const char *name) { return strcmp(name, "Eye") ? 0x88 : 0x11f; }
 void rustcord_replace(Function *list, int count) { (void)list, (void)count; }
 EventHandler rustcord_on(const char *event, EventHandler handler);
 void rustcord_missing(const char *plugin, const char *name) { (void)plugin, (void)name; abort(); }
@@ -11,6 +15,12 @@ void rustcord_missing(const char *plugin, const char *name) { (void)plugin, (voi
 #define R RED_MARK
 #define G GRAY_MARK
 #define OTHER "\"author\":{\"id\":\"9\"}"
+
+int rustcord_number(const Function *function, const char *code) {
+    if (function == &rustcord_functions[DROP_IDS]) return is_new ? 0x5080 : 0x3c80;
+    assert(function == &rustcord_functions[COMMIT] && *code);
+    return is_new ? 0xc4834920 : 0xc4834918; // What follows is the next instruction.
+}
 
 static char last[8192];
 static int calls;
@@ -48,7 +58,7 @@ static void expect(const char *text) {
 }
 
 static char fake_state[32];
-static void fake_lock(char *guard) { *(void **)(guard + 0x18) = fake_state; }
+static void fake_lock(char *guard) { *(void **)(guard + (is_new ? 0x20 : 0x18)) = fake_state; }
 static void fake_lookup(void *event, const char *name, size_t len) { memcpy(event, &(struct { const char *n; size_t l; }){name, len}, 16); }
 static void fake_dispatch(int64_t *result, void *state, Event *lookup, const char *json, size_t len) {
     Event event = {lookup->name, lookup->name_len, json, len};
@@ -64,8 +74,8 @@ static void *fake_paint(void *window, void *bounds, void *a, void *b, void *imag
 }
 // Draws an image inside message 83886080, the window keeping its ids in place or elsewhere.
 static int is_gray(int elsewhere, float width) {
-    static uint64_t window[0x4188 / 8], ids[10] = {0, 1, 0, 0, 0, 5, 83886080};
-    uint64_t *stack = window + 0x3c80 / 8;
+    static uint64_t window[0x5588 / 8], ids[10] = {0, 1, 0, 0, 0, 5, 83886080};
+    uint64_t *stack = window + (is_new ? 0x5080 : 0x3c80) / 8;
     memcpy(stack, ids, sizeof ids);
     stack[0x500 / 8] = 2;
     if (elsewhere) stack[0] = (uint64_t)ids, stack[1] = 2, stack[0x500 / 8] = 33;
@@ -107,7 +117,7 @@ static void fake_conversation_menu(Vec *out, void *items, size_t count, const ui
 }
 static void fake_notify(void *handle, const uint64_t *event) { (void)handle; assert(event[0] == 9 && event[1] == 5); }
 
-int main(void) {
+static void test(void) {
     char dir[] = "/tmp/rustcord-test-XXXXXX", path[256];
     assert(mkdtemp(dir));
     setenv("XDG_CONFIG_HOME", dir, 1);
@@ -120,6 +130,7 @@ int main(void) {
     fputs("[{\"id\":\"7\"}]", file);
     fclose(file);
     rustcord_start_message_logger();
+    assert(ORIGINAL(COMMIT) && ORIGINAL(PAINT_IMAGE));
     ORIGINAL(PARSE) = fake_parse;
 
     // Deletion, with special characters.
@@ -218,7 +229,7 @@ int main(void) {
     char global[0x28] = {0};
     message_menu(&menu, (uint64_t[20]){[18] = 5, [19] = 83886080}, NULL, global, NULL, NULL, 2.5f);
     assert(menu.len == 2 && !strcmp(label(&menu, 0), "Toggle Deleted Highlight") && !strcmp(label(&menu, 1), "Clear Message History"));
-    assert(*(uint16_t *)(menu.items + 0x20 + 0x1d8) == EYE && *(uint16_t *)(menu.items + ITEM_SIZE + 0x20 + 0x1d8) == CLOCK);
+    assert(*(uint16_t *)(menu.items + 0x20 + 0x1d8) == 0x11f && *(uint16_t *)(menu.items + ITEM_SIZE + 0x20 + 0x1d8) == 0x88);
     free(menu.items);
     message_menu(&menu, (uint64_t[20]){[19] = 1}, NULL, global, NULL, NULL, 2.5f);
     assert(!menu.len);
@@ -264,6 +275,14 @@ int main(void) {
 
     unlink(path);
     for (int i = 0; i < 3; i++) *strrchr(path, '/') = 0, rmdir(path);
+}
 
+int main(void) {
+    for (; is_new < 2; is_new++) {
+        int status;
+        pid_t pid = fork();
+        if (!pid) test(), exit(0);
+        assert(waitpid(pid, &status, 0) == pid && !status);
+    }
     puts("TEST_MESSAGE_LOGGER_OK");
 }

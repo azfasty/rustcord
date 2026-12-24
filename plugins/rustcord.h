@@ -9,8 +9,10 @@ extern int rustcord_enabled[PLUGINS];
 
 // One of Discord's functions. The code is how it starts, where ?? is any byte: addresses change with
 // each version. A hook gets the calls made through pointers. If there are direct calls too, moved is
-// how many of its first bytes can run elsewhere, at least 14, and the code itself is changed. A list
-// has the same code several times when Discord does too, and gets them in their order.
+// how many of its first bytes can run elsewhere, at least 14, and the code itself is changed. When two
+// versions of Discord start a function differently, the code is one, a |, then the other. A list has the
+// same code as many times as Discord can, and gets them in their order: the last ones can stay NULL.
+// Without a name, it can stay NULL too: only some versions have it.
 typedef struct { const char *name, *code; void *hook; int moved; void *original; } Function;
 
 // Tells the user that a plugin does not find something in this version of Discord.
@@ -24,6 +26,12 @@ void rustcord_hook(const char *plugin, Function *functions, int count);
 // What a function calls or points to at an offset, for functions that look like others. Its code must
 // cover the instruction.
 void *rustcord_called(const Function *function, size_t offset);
+// The number that follows some code near the start of a function, such as where Discord keeps something,
+// or 0 if that code is not there.
+int rustcord_number(const Function *function, const char *code);
+// Discord's number for one of its icons, by its name. NO_ICON if there is none, which menus accept.
+enum { NO_ICON = 0xffff };
+int rustcord_icon(const char *name);
 // Finds bytes in Discord's data, after a previous result if there is one.
 void *rustcord_search(const void *previous, const void *bytes, size_t len);
 void rustcord_write(void *at, const void *bytes, size_t len);

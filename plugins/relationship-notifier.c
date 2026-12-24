@@ -12,8 +12,8 @@
 #include "rustcord.h"
 
 typedef struct { char unknown[0x120]; Span json; } Source;
-typedef struct { char unknown[0xb8]; const char *url; size_t len; char more[0x30]; unsigned char method; char rest[0xaf]; unsigned char started; } Request;
-_Static_assert(offsetof(Source, json) == 0x120 && offsetof(Request, method) == 0xf8 && offsetof(Request, started) == 0x1a8, "Phoenix's sizes");
+typedef struct { char unknown[0xb8]; const char *url; size_t len; char more[0x30]; unsigned char method; } Request; // Only its start.
+_Static_assert(offsetof(Source, json) == 0x120 && offsetof(Request, method) == 0xf8, "Phoenix's sizes");
 enum { DELETE = 4 };
 
 static void *read_ready(void *out, Source *source);
@@ -21,11 +21,18 @@ static void *send_request(void *out, Request *request, void *context);
 static Function functions[] = {
     {"everything from JSON",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 f3 49 89 fe 48 89 f7 48 c7 c6 ff ff ff ff ff 15 ?? ?? ?? ?? 80 "
-        "bb 3a 01 00 00 0f 0f 85", read_ready, 0, NULL},
+        "bb 3a 01 00 00 0f 0f 85|"
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 50 48 89 f3 49 89 fe 48 89 f7 48 c7 c6 ff ff "
+        "ff ff ff 15 ?? ?? ?? ?? 80 bb 3a 01 00 00 0f 0f 85", read_ready, 0, NULL},
     {"send a request",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 48 81 ec ?? ?? ?? ?? 49 89 d4 48 89 f3 49 89 "
-        "fe 0f b6 86 a8 01 00 00", send_request, 0, NULL},
+        "fe 0f b6 86 ?? 01 00 00 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 4c 89 64 24 08 66 c7 83 "
+        "?? 01 00 00 01 00 4c 8d bb ?? 01 00 00 48 8d ab ?? 01 00 00 ba 68 01 00 00|"
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 d4 48 89 f3 49 89 fe 0f b6 86 ?? 01 00 00 48 8d 0d ?? ?? ?? ?? "
+        "48 63 04 81 48 01 c8 ff e0 4c 89 64 24 10 45 31 ff 44 88 bb ?? 01 00 00 66 c7 83 ?? 01 00 00 01 01 4c 8d ab ?? 01 00 00 "
+        "48 8d ab ?? 01 00 00 ba 68 01 00 00", send_request, 0, NULL},
 };
+static int started; // Where a request keeps what is done: the function starts by reading it.
 
 enum { FRIEND = 'f', REQUEST = 'r', SERVER = 's', GROUP = 'g' }; // How the file calls them.
 typedef struct { uint64_t id; int kind; char *name; Span people; } Known; // The name can be NULL. The people are only there for ready().
@@ -293,7 +300,7 @@ static void *read_ready(void *out, Source *source) {
 
 // Remembers what you remove yourself: a friend, a server or a group is the last number of the address.
 static void *send_request(void *out, Request *request, void *context) {
-    if (!request->started && request->method == DELETE) {
+    if (!((const char *)request)[started] && request->method == DELETE) {
         const char *query = memchr(request->url, '?', request->len), *end = query ? query : request->url + request->len, *p = end;
         uint64_t id = 0, unit = 1;
         while (p > request->url && p[-1] >= '0' && p[-1] <= '9') id += (*--p - '0') * unit, unit *= 10;
@@ -368,6 +375,8 @@ static void *on_event(void *out, void *state, Event *event, void *extra) {
 
 void rustcord_start_relationship_notifier(void) {
     if (rustcord_find(plugins, functions, 2)) return;
+    started = rustcord_number(&functions[1], "0f b6 86");
+    if (!started) { rustcord_missing(plugins, "what is done of a request"); return; }
     for (size_t i = 0; i < EVENTS; i++)
         if (!(events[i].original = rustcord_on(events[i].name, on_event))) { rustcord_missing(plugins, events[i].name); return; }
     rustcord_replace(functions, 2);

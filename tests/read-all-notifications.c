@@ -8,7 +8,7 @@ void rustcord_missing(const char *plugin, const char *name) { (void)name; assert
 void rustcord_replace(Function *list, int count) { assert(list == functions && count == FUNCTIONS); replaced++; }
 
 static int window, app, built, added, helped, marked;
-static char state[0x40], client[0x7e0], shared[0x60];
+static char state[0x40], client[0x848], shared[0x60];
 static size_t joined = 3;
 uint64_t *rustcord_servers(uint64_t user, size_t *count) {
     assert(user == 7);
@@ -19,7 +19,7 @@ uint64_t *rustcord_servers(uint64_t user, size_t *count) {
 }
 
 static void fake_new(IconButton *out, const char *name, size_t len, int icon, Text *label, uint32_t is_some, uint32_t color, void *a) {
-    assert(len == strlen(name) && icon == MARK_AS_READ && label->tag == 0x18 && label->len == strlen(label->at) && is_some == 1 && color == 0xff00ff && a == &app);
+    assert(len == strlen(name) && icon == 0xa3 && label->tag == 0x18 && label->len == strlen(label->at) && is_some == 1 && color == 0xff00ff && a == &app);
     memset(out, 0, sizeof *out), built++;
 }
 static const void *click;
@@ -38,6 +38,8 @@ static int fake_mark(void *client, Handle handle, uint64_t folder, const uint64_
     assert(len == 16 && !memcmp(action, "mark-folder-read", len) && a == &app);
     return marked++;
 }
+int rustcord_number(const Function *function, const char *code) { assert(function == &functions[READ_STATE] && *code); return wrong == 3 ? 0 : 0x840; }
+int rustcord_icon(const char *name) { assert(!strcmp(name, "DoubleCheckmark")); return wrong == 4 ? NO_ICON : 0xa3; }
 void *rustcord_called(const Function *function, size_t offset) {
     assert(function == &functions[HELP]);
     return offset == 0x194 ? wrong == 1 ? NULL : fake_add : wrong == 2 ? NULL : (void *)fake_new;
@@ -48,10 +50,10 @@ int main(void) {
     not_found = 0;
     functions[HELP].original = fake_help, functions[NEW_BUTTON].original = fake_new, functions[MARK_FOLDER].original = fake_mark;
     functions[WINDOW_STATE].original = fake_state, functions[HANDLE].original = fake_handle;
-    for (wrong = 1; wrong <= 2; wrong++) rustcord_start_read_all_notifications(), assert(!replaced && missing == wrong);
-    wrong = 0, rustcord_start_read_all_notifications(), assert(replaced == 1 && missing == 2);
+    for (wrong = 1; wrong <= 4; wrong++) rustcord_start_read_all_notifications(), assert(!replaced && missing == wrong);
+    wrong = 0, rustcord_start_read_all_notifications(), assert(replaced == 1 && missing == 4);
 
-    *(char **)(state + 0x20) = client, *(char **)(client + 0x7d8) = shared, *(uint64_t *)(shared + 0x50) = 7;
+    *(char **)(state + 0x20) = client, *(char **)(client + 0x840) = shared, *(uint64_t *)(shared + 0x50) = 7;
 
     // The button goes before Discord's own.
     Node bar = {{7}}, out;

@@ -38,6 +38,7 @@ static struct { Entry before, entries[7]; const char *after[3]; } table = {
     {"some/file.rs", 12, (EventHandler)5}, {{"FIRST", 5, created}, {"READY", 5, created}, {"MESSAGE_CREATE", 14, created}, {"MESSAGE_DELETE", 14, created},
         {"MESSAGE_DELETE_BULK", 19, created}, {"MESSAGE_UPDATE", 14, created}, {"LAST", 4, created}}, {"not_an_event", (const char *)12, "x"},
 };
+static struct { const char *before[2]; Icon list[3]; const char *end; size_t len; Icon after; } icon_table = {{(char *)-1, (char *)1}, {{"A", 1, {5}}, {"Accessibility", 13, {5}}, {"Eye", 3, {5}}}, NULL, 9, {"After", 5, {0}}};
 static const Function list[] = {
     {"one", "53 48 81 ec ?? ?? ?? ?? 48 8d 47 11", hook_one, 0, NULL},
     {"two", "53 48 81 ec ?? ?? ?? ?? 48 8d 47 22", hook_two, 19, NULL},
@@ -55,11 +56,25 @@ int main(void) {
     assert(rustcord_find("Twins", twins, 3) == 2 && twins[0].original == (void *)one && !twins[1].original && !twins[2].original);
     rustcord_hook("Twins", twins, 3);
     assert(!strcmp(broken, "Twins") && pointer(1) == 0x12);
+    // Without a name, it can be missing.
+    Function optional[] = {functions[0], {NULL, twins[1].code, NULL, 0, NULL}, {NULL, twins[2].code, NULL, 0, NULL}};
+    assert(!rustcord_find("Optional", optional, 3) && !strcmp(broken, "Twins") && optional[0].original && !optional[1].original && !optional[2].original);
 
     // Copies are found if all of them are in the list.
     Function copies_of_twin[] = {twins[1], functions[0], twins[1]};
     assert(!rustcord_find("Copies", copies_of_twin, 3) && copies_of_twin[0].original != copies_of_twin[2].original);
     for (int i = 0; i < 3; i += 2) assert(copies_of_twin[i].original == (void *)twin || copies_of_twin[i].original == (void *)other_twin);
+
+    // One of two codes is enough, and so is one of several copies. The number after some code, or none.
+    Function either[] = {{"one", "00 11|53 48 81 ec ?? ?? ?? ?? 48 8d 47 11", NULL, 0, NULL}, {"two", "53 48 81 ec ?? ?? ?? ?? 48 8d 47 22|00 11", NULL, 0, NULL}, twins[1]};
+    Function more[] = {twins[1], twins[1], twins[1], functions[1], functions[1]};
+    assert(rustcord_find("Either", either, 3) == 1 && either[0].original == (void *)one && either[1].original == (void *)two && !either[2].original);
+    assert(!rustcord_find("More", more, 5) && more[0].original && more[1].original && !more[2].original && more[3].original == (void *)two && !more[4].original);
+    *broken = 0, strcpy(broken, "Twins");
+    static const unsigned char some_code[0x320] = {1, 2, 3, 0x78, 0x56, 0x34, 0x12, [0x202] = 9, 1};
+    const Function code = {.original = (void *)some_code};
+    assert(rustcord_number(&code, "02 03") == 0x12345678 && rustcord_number(&code, "05|01 ?? 03") == 0x12345678);
+    assert(!rustcord_number(&code, "02 04|05") && !rustcord_number(&code, "09") && !rustcord_number(&(Function){0}, "02"));
 
     // Pointers, then code.
     rustcord_hook("Both", functions, 2);
@@ -101,6 +116,9 @@ int main(void) {
     int changed = 0;
     for (int i = 0; i < 7; i++) changed += ((volatile Entry *)table.entries)[i].handler == new_handler;
     assert(changed == 4 && table.before.handler == (EventHandler)5);
+
+    // Icons, up to the end of their table.
+    assert(!rustcord_icon("A") && rustcord_icon("Accessibility") == 1 && rustcord_icon("Eye") == 2 && rustcord_icon("Ey") == NO_ICON && rustcord_icon("After") == NO_ICON && icons == icon_table.list);
 
     // Notifications can have HTML tags, but names must not become some.
     char folder[] = "/tmp/rustcord-test-XXXXXX", told[256] = {0};

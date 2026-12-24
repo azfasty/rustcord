@@ -3,7 +3,7 @@
 Plugins for the new Discord on Linux, the native client written in Rust. RustCord loads into the official client when it starts: there is no separate client, and Discord's files do not change.
 
 > [!IMPORTANT]
-> Made for Discord **2.0.102170**, Linux x64. Discord updates can break plugins. You then get a notification that lists the ones that do not work.
+> Made for Discord **2.0.102170**, and ready for the next version, **2.0.102191**. Linux x64 only. Discord updates can break plugins. You then get a notification that lists the ones that do not work.
 
 ## Install
 

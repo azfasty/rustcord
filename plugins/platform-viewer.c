@@ -8,7 +8,8 @@
 #include "rustcord.h"
 
 enum { COMPUTER, PHONE, BROWSER, CONSOLE, HEADSET, DEVICES };
-static const uint16_t icons[DEVICES] = {0x220, 0x19d, 0x141, 0x13e, 0x2af}; // Screen, MobilePhone, GlobeEarth, GameController, VrHeadset.
+static const char *const names[DEVICES] = {"Screen", "MobilePhone", "GlobeEarth", "GameController", "VrHeadset"};
+static uint16_t icons[DEVICES];
 static const uint32_t colors[] = {0x45a366ff, 0xca9654ff, 0xd83a42ff}; // Online, idle and do not disturb.
 #define SIZE 14
 #define GAP 2
@@ -41,15 +42,16 @@ static void *tag_node(const Text *tag, uint64_t server, void *theme, int a, int 
 static void *card_tag_node(const Text *tag, int hovered, void *theme);
 static void *member_tag_node(const Text *tag, int hovered, void *theme);
 static void *friend_tag_node(const Text *tag, int hovered, void *theme);
+static void *other_tag_node(const Text *tag, int hovered, void *theme);
 static void *editor_tag_node(const void *id, size_t id_len, const String *tag, int style, void *click, void *theme);
 static void *profile_tag_node(const void *id, size_t id_len, const String *tag, int style, void *click, void *theme);
 static void *embed_tag_node(const void *id, size_t id_len, const String *tag, int style, void *click, void *theme);
 static void *answered_tag_node(const String *tag, int style, void *a, void *theme, int b, int c, float opacity);
 
 // Discord draws with elements in most places, and with nodes in others, such as messages.
-enum { READ_PRESENCE, USER_TAG, TAG_ELEMENT, TAG_NODE, CARD_TAG_NODE, MEMBER_TAG_NODE, FRIEND_TAG_NODE, EDITOR_TAG_NODE, PROFILE_TAG_NODE, EMBED_TAG_NODE,
+enum { READ_PRESENCE, USER_TAG, TAG_ELEMENT, TAG_NODE, CARD_TAG_NODE, MEMBER_TAG_NODE, FRIEND_TAG_NODE, OTHER_TAG_NODE, EDITOR_TAG_NODE, PROFILE_TAG_NODE, EMBED_TAG_NODE,
     ANSWERED_TAG_NODE, NEW_ICON, ADD_CHILD, BOX_USER, SET_ICON, NODE_USER, FUNCTIONS };
-// Discord has each of these three times. First in cards, members and mutual friends.
+// Discord has each of these three times. First in cards, members and mutual friends, and newer ones have a fourth.
 #define SMALL_TAG \
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 d3 89 f5 49 89 fe 48 8b 47 10 48 89 44 24 50 0f 10 07 0f 29 44 " \
         "24 40 48 8b 47 28 48 89 84 24 90 00 00 00 0f 10 47 18 0f 29 84 24 80 00 00 00 48 8b 47 40 48 89 44 24 70 0f 10 47 30 0f " \
@@ -66,26 +68,27 @@ static Function functions[FUNCTIONS] = {
         "55 41 57 41 56 41 55 41 54 53 48 83 ec 58 48 89 fb f7 c1 80 05 00 00 0f 95 c0 84 c2 0f 85 ?? ?? ?? ?? 48 8b 76 78 48 85 f6",
         user_tag, 0, NULL},
     [TAG_ELEMENT] = {"tag to element",
-        "53 48 81 ec ?? ?? ?? ?? 48 89 fb 48 8d bc 24 38 03 00 00 ba 18 01 00 00 ff 15 ?? ?? ?? ?? c7 84 24 60 04 00 00 00 00 00 "
-        "00 48 c7 44 24 18 02 00 00 00 0f 57 c0 0f 11 84 24 68 04 00 00 48 c7 44 24 08 00 00 00 00 c6 84 24 78 04 00 00 00 48 c7 "
-        "84 24 98 02 00 00 02 00 00 00 48 8d 05 ?? ?? ?? ?? 48 89 84 24 50 04 00 00 48 c7 84 24 58 04 00 00 22", tag_element, 0, NULL},
+        "53 48 81 ec ?? ?? ?? ?? 48 89 fb 48 8d bc 24 ?? 03 00 00 ba 18 01 00 00 ff 15 ?? ?? ?? ?? c7 84 24 ?? 04 00 00 00 00 00 "
+        "00 48 c7 44 24 18 02 00 00 00 0f 57 c0 0f 11 84 24 ?? 04 00 00 48 c7 44 24 08 00 00 00 00 c6 84 24 ?? 04 00 00 00 48 c7 "
+        "84 24 98 02 00 00 02 00 00 00 48 8d 05 ?? ?? ?? ?? 48 89 84 24 ?? 04 00 00 48 c7 84 24 ?? 04 00 00 22", tag_element, 0, NULL},
     [TAG_NODE] = {"tag to node",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 44 89 cd 44 89 44 24 28 41 89 cf 49 89 d6 49 89 f4 49 89 fd 48 8d 7c "
         "24 08 ff 15", tag_node, 0, NULL},
     [CARD_TAG_NODE] = {"tag of a card to node", SMALL_TAG, card_tag_node, 0, NULL},
     [MEMBER_TAG_NODE] = {"tag of a member to node", SMALL_TAG, member_tag_node, 0, NULL},
     [FRIEND_TAG_NODE] = {"tag of a mutual friend to node", SMALL_TAG, friend_tag_node, 0, NULL},
+    [OTHER_TAG_NODE] = {"another tag to node", SMALL_TAG, other_tag_node, 0, NULL},
     [EDITOR_TAG_NODE] = {"tag of the profile editor to node", TAG_BUTTON, editor_tag_node, 0, NULL},
     [PROFILE_TAG_NODE] = {"tag of a profile to node", TAG_BUTTON, profile_tag_node, 0, NULL},
     [EMBED_TAG_NODE] = {"tag of an embedded profile to node", TAG_BUTTON, embed_tag_node, 0, NULL},
     [ANSWERED_TAG_NODE] = {"tag of an answered message to node",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? f3 0f 11 44 24 20 45 89 ce 44 89 c5 48 89 4c 24 28 49 89 d7 41 89 f5 "
-        "48 89 fb 40 88 6c 24 0f 48 8b 47 30 48 89 84 24 98 00 00 00 ff 15", answered_tag_node, 0, NULL},
+        "48 89 fb 40 88 6c 24 0f 48 8b 47 30", answered_tag_node, 0, NULL},
     [NEW_ICON] = {"icon to element",
-        "53 48 81 ec ?? ?? ?? ?? 48 89 fb 0f 10 06 0f 10 4e 10 0f 10 56 20 0f 10 5e 30 0f 11 9c 24 60 03 00 00 0f 11 94 24 50 03 "
-        "00 00 0f 11 8c 24 40 03 00 00 0f 11 84 24 30 03 00 00 c7 84 24 80 03 00 00 00 00 00 00 48 c7 44 24 10 02 00 00 00 0f 57 "
-        "c0 0f 11 84 24 88 03 00 00 48 c7 04 24 00 00 00 00 c6 84 24 98 03 00 00 00 48 c7 84 24 90 02 00 00 02 00 00 00 48 8d 05 "
-        "?? ?? ?? ?? 48 89 84 24 70 03 00 00 48 c7 84 24 78 03 00 00 1b", NULL, 0, NULL},
+        "53 48 81 ec ?? ?? ?? ?? 48 89 fb 0f 10 06 0f 10 4e 10 0f 10 56 20 0f 10 5e 30 0f 11 9c 24 ?? 03 00 00 0f 11 94 24 ?? 03 "
+        "00 00 0f 11 8c 24 ?? 03 00 00 0f 11 84 24 ?? 03 00 00 c7 84 24 ?? 03 00 00 00 00 00 00 48 c7 44 24 10 02 00 00 00 0f 57 "
+        "c0 0f 11 84 24 ?? 03 00 00 48 c7 04 24 00 00 00 00 c6 84 24 ?? 03 00 00 00 48 c7 84 24 90 02 00 00 02 00 00 00 48 8d 05 "
+        "?? ?? ?? ?? 48 89 84 24 ?? 03 00 00 48 c7 84 24 ?? 03 00 00 1b", NULL, 0, NULL},
     [ADD_CHILD] = {"add a child to a box",
         "41 57 41 56 41 54 53 48 83 ec 58 49 89 f6 48 89 fb 4c 8b 3e 48 8b 46 18 48 89 44 24 30 0f 10 46 08 0f 29 44 24 20 31 c9 "
         "4d 85 ff 0f 95 c1 48 8b 47 40", NULL, 0, NULL},
@@ -254,6 +257,7 @@ static void *small_tag_node(int function, const Text *tag, int hovered, void *th
 static void *card_tag_node(const Text *tag, int hovered, void *theme) { return small_tag_node(CARD_TAG_NODE, tag, hovered, theme); }
 static void *member_tag_node(const Text *tag, int hovered, void *theme) { return small_tag_node(MEMBER_TAG_NODE, tag, hovered, theme); }
 static void *friend_tag_node(const Text *tag, int hovered, void *theme) { return small_tag_node(FRIEND_TAG_NODE, tag, hovered, theme); }
+static void *other_tag_node(const Text *tag, int hovered, void *theme) { return small_tag_node(OTHER_TAG_NODE, tag, hovered, theme); }
 
 static void *tag_button(int function, const void *id, size_t id_len, const String *tag, int style, void *click, void *theme) {
     int alone, devices = hidden_devices(tag->at, tag->len, &alone);
@@ -291,6 +295,7 @@ void rustcord_start_platform_viewer(void) {
     scale_of = rustcord_called(&functions[NODE_USER], 0x36);
     add_node = rustcord_called(&functions[NODE_USER], 0xbb);
     node_style = rustcord_called(&flex, 0x10);
+    for (int i = 0; i < DEVICES; i++) if ((icons[i] = rustcord_icon(names[i])) == NO_ICON) { rustcord_missing(plugin, names[i]); return; }
     if (new_box && box_to_element && box_style && new_node && scale && scale_of && add_node && node_style) rustcord_replace(functions, FUNCTIONS);
     else rustcord_missing(plugin, "boxes and nodes");
 }

@@ -26,9 +26,11 @@ static void *fake_text(String *out, unsigned char status, const void *language) 
     *out = (String){strlen(status_name), strdup(status_name), strlen(status_name)};
     return out;
 }
+static size_t longer;
 void *rustcord_called(const Function *function, size_t offset) {
     void *all[] = {fake_state, fake_text, fake_drop, fake_count};
-    int i = function == &functions[PANEL] ? 0 : function == &functions[BANNER] ? 3 : offset == 0x50 ? 1 : 2;
+    int i = function == &functions[PANEL] ? 0 : function == &functions[BANNER] ? 3 : offset == 0x50 + longer ? 1 : 2;
+    assert(i % 3 == 0 || offset == 0x50 + longer || offset == 0x84 + longer);
     return i == absent - 1 ? NULL : all[i];
 }
 static void *original(void *out, void *s, Event *event, void *extra) { assert(s == state && event->json_len && extra == &app); handled++; return out; }
@@ -66,9 +68,12 @@ static void event(const char *json) {
 int main(void) {
     not_found = 1, rustcord_start_call_timer(), assert(!replaced && !missing);
     not_found = 0;
+    unsigned char code[16] = {[9] = 0x83};
+    functions[STATUS].original = code;
     for (absent = 1; absent <= 4; absent++) rustcord_start_call_timer(), assert(!replaced && missing == absent);
     absent = 0, no_event = 1, rustcord_start_call_timer(), assert(!replaced && missing == 5);
     no_event = 0, rustcord_start_call_timer(), assert(replaced == 2 && missing == 5);
+    code[9] = 0x81, longer = 3, rustcord_start_call_timer(), assert(replaced == 4 && missing == 5); // Discord 2.0.102191.
     functions[PANEL].original = fake_panel;
 
     // Before Discord connects, and when others join.

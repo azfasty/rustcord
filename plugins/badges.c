@@ -21,7 +21,7 @@ static void *read_profile(void *out, const Reader *reader);
 static Function function = {"profile from JSON",
     "53 48 81 ec ?? ?? ?? ?? 48 89 fb 0f 10 06 0f 10 4e 10 0f 10 56 20 48 8d 74 24 08 0f 11 56 38 0f 11 4e 28 0f 11 46 "
     "18 31 c0 48 89 06 48 c7 46 08 01 00 00 00 48 89 46 10 c6 46 48 80 ff 15 ?? ?? ?? ?? 83 3b 02 74 ?? 48 8d 7c 24 58 "
-    "ba a8 04 00 00", read_profile, 0, NULL};
+    "ba ?? 04 00 00", read_profile, 0, NULL};
 // Every picture of a page has two versions, one for HDR screens and one for others. Only the first can
 // move. The end of the address, which servers do not get, tells the pictures of our badges.
 #define MARK "#rustcord"

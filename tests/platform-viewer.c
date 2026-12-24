@@ -8,6 +8,13 @@ int rustcord_find(const char *plugin, Function *list, int len) { (void)plugin; a
 void rustcord_replace(Function *list, int len) { assert(list == functions && len == FUNCTIONS); replaced++; }
 void rustcord_missing(const char *plugin, const char *name) { (void)plugin, (void)name; missing++; }
 static void *called = &called;
+static const char *no_icon = "";
+int rustcord_icon(const char *name) {
+    static const struct { const char *name; int number; } all[] = {{"Screen", 0x220}, {"MobilePhone", 0x19d}, {"GlobeEarth", 0x141}, {"GameController", 0x13e}, {"VrHeadset", 0x2b4}};
+    int i = 0;
+    while (strcmp(all[i].name, name)) assert(++i < 5);
+    return strcmp(name, no_icon) ? all[i].number : NO_ICON;
+}
 void *rustcord_called(const Function *function, size_t offset) { (void)function, (void)offset; return called; }
 
 // The JSON reader: what Phoenix read is given instead of the JSON.
@@ -152,20 +159,27 @@ int main(void) {
     }
     assert(!devices_in(&(Text){.kind = 0x1a}, &alone));
 
+    // It only starts with everything it needs.
+    not_found = 1, rustcord_start_platform_viewer(), assert(!replaced && !missing);
+    not_found = 0, called = NULL, rustcord_start_platform_viewer(), assert(!replaced && missing == 1);
+    called = &called, no_icon = "VrHeadset", rustcord_start_platform_viewer(), assert(!replaced && missing == 2);
+    no_icon = "", rustcord_start_platform_viewer(), assert(replaced == 1 && missing == 2 && icons[HEADSET] == 0x2b4);
+
     // Drawing, with nodes then with elements.
     new_node = fake_node, add_node = fake_add, node_style = fake_style, scale_of = fake_scale, scale = &called;
     functions[SET_ICON].original = fake_icon, functions[TAG_NODE].original = fake_tag_node, functions[ANSWERED_TAG_NODE].original = fake_answered;
-    void *(*const small[])(const Text *, int, void *) = {card_tag_node, member_tag_node, friend_tag_node};
+    void *(*const small[])(const Text *, int, void *) = {card_tag_node, member_tag_node, friend_tag_node, other_tag_node};
     void *(*const buttons[])(const void *, size_t, const String *, int, void *, void *) = {editor_tag_node, profile_tag_node, embed_tag_node};
-    for (int i = 0; i < 3; i++) functions[CARD_TAG_NODE + i].original = fake_small, functions[EDITOR_TAG_NODE + i].original = fake_button;
+    for (int i = 0; i < 4; i++) functions[CARD_TAG_NODE + i].original = fake_small;
+    for (int i = 0; i < 3; i++) functions[EDITOR_TAG_NODE + i].original = fake_button;
     for (int hidden = 0; hidden < 2; hidden++) {
         const char *at = with + 4 * hidden;
         size_t len = 12 - 4 * hidden;
         Text text = text_of(at, len, 0);
         String string = {len, at, len};
         check_row(tag_node(&text, 1, &server, 2, 3, 4, &used), hidden, 0);
+        for (int i = 0; i < 4; i++) check_row(small[i](&text, 1, &server), hidden, 0);
         for (int i = 0; i < 3; i++) {
-            check_row(small[i](&text, 1, &server), hidden, 0);
             check_row(buttons[i](nodes, 5, &string, 6, &used, &server), hidden, 0);
         }
         Node *answered = answered_tag_node(&string, 1, &used, &server, 2, 3, 0.5);
@@ -189,15 +203,5 @@ int main(void) {
     *(Text *)&whole[0xd8 / 8] = plain;
     tag_element(&element, (unsigned char *)whole);
     assert(((Node *)element.words[0])->is_tag && used == 1);
-
-    // It only starts with everything it needs.
-    rustcord_start_platform_viewer();
-    assert(replaced == 1 && !missing);
-    called = NULL;
-    rustcord_start_platform_viewer();
-    assert(replaced == 1 && missing == 1);
-    not_found = 1;
-    rustcord_start_platform_viewer();
-    assert(replaced == 1 && missing == 1);
     puts("TEST_PLATFORM_VIEWER_OK");
 }

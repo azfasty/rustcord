@@ -41,8 +41,14 @@ static void *title(void *out, int page);
 static int is_visible(unsigned char page, size_t flags);
 static void *draw(void *out, void *view, void *window, const uint64_t *context);
 static void *draw_page(void *out, int hash, char **view);
+static int is_drawn_by_view(void *host, int page, void *app);
 
-enum { TITLE, IS_VISIBLE, DRAW, DRAW_PAGE, NEW_SWITCH, NEW_BUTTON, NEW_ROW, ROW_USER, SWITCH_USER, SECTION_USER, ELEMENT_USER, REDRAW, FUNCTIONS };
+enum { TITLE, IS_VISIBLE, DRAW, DRAW_PAGE, IS_DRAWN_BY_VIEW, NEW_SWITCH, NEW_BUTTON, NEW_ROW, ROW_USER, SWITCH_ELEMENT, SECTION_USER, ADD_ELEMENT, OTHER_ADD_ELEMENT, REDRAW, FUNCTIONS };
+// To a list, such as the start of a section. Discord has it twice.
+#define ADD \
+        "41 57 41 56 53 48 89 f3 49 89 fe 4c 8b 3e 31 f6 4d 85 ff 40 0f 95 c6 ff 15 ?? ?? ?? ?? 49 8b 46 10 4d 85 ff " \
+        "74 ?? 49 8b 4e 08 48 89 c2 48 c1 e2 05 4c 89 3c 11 0f 10 43 08 0f 11 44 11 08 48 8b 73 18 48 89 74 11 18 48 " \
+        "ff c0 49 89 46 10 5b 41 5e 41 5f c3"
 static Function functions[FUNCTIONS] = {
     [TITLE] = {"name of a page",
         "53 48 83 ec 20 48 89 fb 40 0f b6 c6 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 48 8d 05 ?? ?? ?? ?? 49 "
@@ -54,8 +60,13 @@ static Function functions[FUNCTIONS] = {
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c6 48 89 cb 48 89 d5 49 89 f5 48 89 7c 24 08 4c 8d "
         "bc 24 00 01 00 00", draw, 0, NULL},
     [DRAW_PAGE] = {"draw the open page",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 d3 48 89 7c 24 10 48 8b 05 ?? ?? ?? ?? 8b 40 20 85 "
-        "c0", draw_page, 0, NULL},
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? ?? 89 ?? 48 89 7c 24 ?? 48 8b 05 ?? ?? ?? ?? 8b 40 20 85 "
+        "c0 74 ?? c6 84 24 ?? ?? 00 00 ff eb ?? 89 f5", draw_page, 0, NULL},
+    // Newer versions keep most pages elsewhere, and ask this before they draw the open page as above.
+    [IS_DRAWN_BY_VIEW] = {NULL,
+        "41 57 41 56 53 49 89 d6 49 89 ff 89 f7 ff 15 ?? ?? ?? ?? 3c ff 74 ?? 89 c3 4c 89 ff ff 15 ?? ?? ?? ?? 48 89 "
+        "c7 48 89 d6 4c 89 f2 ff 15 ?? ?? ?? ?? 0f b6 f0 83 e6 01 0f b6 d2 83 e2 01 0f b6 fb 5b 41 5e 41 5f ff 25 ?? "
+        "?? ?? ?? 31 c0", is_drawn_by_view, 0, NULL},
     [NEW_SWITCH] = {"new switch",
         "55 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 48 89 fb c6 44 24 10 18 48 89 74 24 18 48 89 54 24 20", NULL, 0, NULL},
     [NEW_BUTTON] = {"new button",
@@ -66,11 +77,11 @@ static Function functions[FUNCTIONS] = {
     [ROW_USER] = {"row to element",
         "41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 d6 48 89 fb 80 3e ff 74 ?? 49 89 cf 4c 8d 64 24 28 4c "
         "89 e7 e8 ?? ?? ?? ?? 4c 8d 6c 24 08 4c 89 ef 4c 89 e6 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
-    [SWITCH_USER] = {"switch to element",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c7 f3 0f 11 4c 24 04 f3 0f 11 04 24 48 89 cd 48 89 "
-        "54 24 20 49 89 f4 48 89 fb 48 8d 3d ?? ?? ?? ?? ff 15 ?? ?? ?? ?? 49 89 c6 48 85 c0 0f 84 ?? ?? ?? ?? 49 89 "
-        "d5 4c 89 7c 24 18 4c 89 74 24 08 48 89 54 24 10 4c 8d 7c 24 48 ba 60 02 00 00 4c 89 ff 48 89 ee ff 15 ?? ?? "
-        "?? ?? 48 8d 15 ?? ?? ?? ?? 48 8d 7c 24 28 4c 89 fe ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+    [SWITCH_ELEMENT] = {"switch to element",
+        "53 48 81 ec ?? ?? ?? ?? 48 89 fb 48 8d 7c 24 10 ba 60 02 00 00 ff 15 ?? ?? ?? ?? c7 84 24 ?? 05 00 00 00 00 "
+        "00 00 48 c7 84 24 70 02 00 00 02 00 00 00 0f 57 c0 0f 11 84 24 ?? 05 00 00 48 c7 04 24 00 00 00 00 c6 84 24 "
+        "?? 05 00 00 00 48 c7 84 24 f0 04 00 00 02 00 00 00 48 8d 05 ?? ?? ?? ?? 48 89 84 24 ?? 05 00 00 48 c7 84 24 "
+        "?? 05 00 00 17 00 00 00 48 89 e6 48 89 df ff 15", NULL, 0, NULL},
     [SECTION_USER] = {"section to element",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 fb 4c 8d b4 24 d8 00 00 00 ba 90 00 00 00 4c 89 f7 "
         "ff 15 ?? ?? ?? ?? 31 f6 49 83 3e ff 40 0f 95 c6 48 89 df ff 15 ?? ?? ?? ?? 48 89 c7 48 89 d6 ff 15 ?? ?? ?? "
@@ -78,15 +89,14 @@ static Function functions[FUNCTIONS] = {
         "43 e8 4d 8b 3e 4d 39 fd 0f 86 ?? ?? ?? ?? 4c 89 f8 48 c1 e0 05 49 01 c4 48 8b ac 24 d8 00 00 00 48 c7 84 24 "
         "d8 00 00 00 ff ff ff ff 48 83 fd ff 0f 84 ?? ?? ?? ?? ba 88 00 00 00 48 8d 7c 24 48 48 8d b4 24 e0 00 00 00 "
         "ff 15 ?? ?? ?? ?? 48 89 6c 24 40 48 8d 7c 24 20 48 8d 74 24 40 48 8d 15 ?? ?? ?? ?? ff 15 ?? ?? ?? ??", NULL, 0, NULL},
-    [ELEMENT_USER] = {"add an element to a section",
-        "41 56 53 48 83 ec 68 48 89 f3 49 89 fe 0f 10 02 0f 10 4a 10 0f 10 52 20 0f 10 5a 30 48 8d 74 24 20 0f 29 5e "
-        "30 0f 29 56 20 0f 29 4e 10 0f 29 06 48 89 e7 ff 15 ?? ?? ?? ?? 0f 10 04 24 0f 10 4c 24 10 48 8d 74 24 20 0f "
-        "29 06 0f 29 4e 10 48 89 df ff 15 ?? ?? ?? ?? ba 18 01 00 00", NULL, 0, NULL},
+    [ADD_ELEMENT] = {"add an element", ADD, NULL, 0, NULL},
+    [OTHER_ADD_ELEMENT] = {"add an element", ADD, NULL, 0, NULL},
     [REDRAW] = {"redraw a view",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d1 89 f2 49 89 fe 89 34 24 89 4c 24 04", NULL, 0, NULL},
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d1 89 f2 49 89 fe 89 34 24 89 4c 24 04|"
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d5 41 89 f7 49 89 fd 89 34 24 89 54 24 04", NULL, 0, NULL},
 };
-// Discord's numbers for its pages. Ours take the place of two, and are drawn by the code of a third.
-enum { RUSTCORD_PAGE = 0x17, PLUGINS_PAGE, DRAWN_PAGE };
+// Discord's numbers for its pages. Ours take the place of two, and are drawn by the code of the second.
+enum { RUSTCORD_PAGE = 0x17, PLUGINS_PAGE = 0x19 };
 
 // Rust values, as Phoenix lays them out.
 typedef struct { uint64_t tag; const char *at; size_t len; } Text; // A static SharedString.
@@ -99,8 +109,7 @@ _Static_assert(sizeof(Switch) == 0x260 && offsetof(Switch, click) == 0x248 && si
 
 static uint32_t view_id[2];
 static int open_page, page_offset;
-static void (*add_element)(Section *section, Element *element);
-static void (*row_to_element)(Element *out, void *row), (*switch_to_element)(Element *out, Switch *full), (*section_to_element)(void *out, Section *section);
+static void (*row_to_element)(Element *out, void *row), (*section_to_element)(void *out, Section *section);
 static char library[4096];
 
 static void load(void) {
@@ -185,6 +194,8 @@ static Section new_section(const char *name) {
     return (Section){0, (void *)8, 0, name ? text(name) : none, {none, none}, &location, {0}, 3};
 }
 
+static void add_element(Section *section, Element *element) { ((void (*)(Section *, Element *))functions[ADD_ELEMENT].original)(section, element); }
+
 static void add_switches(Section *section, size_t first, size_t end) {
     static const struct { void *drop; size_t size, align; void (*call[3])(const size_t *, int, void *, void *); } click_functions = {NULL, 8, 8, {on_switch, on_switch, on_switch}};
     static Click clicks[PLUGINS];
@@ -197,7 +208,7 @@ static void add_switches(Section *section, size_t first, size_t end) {
         clicks[n] = (Click){1 << 30, 1 << 30, n}; // Never freed by Phoenix.
         full.click = &clicks[n];
         full.click_functions = &click_functions;
-        switch_to_element(&element, &full);
+        ((void (*)(Element *, Switch *))functions[SWITCH_ELEMENT].original)(&element, &full);
         add_element(section, &element);
     }
 }
@@ -258,23 +269,28 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context) 
     return out;
 }
 
-// Discord has nothing to draw for our pages, so another one is open for the time of the call.
+// Discord has nothing to draw for our first page, so the second is open for the time of the call.
 static void *draw_page(void *out, int hash, char **view) {
     unsigned char *page = (unsigned char *)*view + page_offset, saved = *page;
-    if (saved == RUSTCORD_PAGE || saved == PLUGINS_PAGE) open_page = saved, *page = DRAWN_PAGE;
+    if (saved == RUSTCORD_PAGE || saved == PLUGINS_PAGE) open_page = saved, *page = PLUGINS_PAGE;
     void *result = ((void *(*)(void *, int, char **))functions[DRAW_PAGE].original)(out, hash, view);
     *page = saved;
     open_page = 0;
     return result;
 }
 
+static int is_drawn_by_view(void *host, int page, void *app) {
+    return (page & 0xff) == RUSTCORD_PAGE || (page & 0xff) == PLUGINS_PAGE || (((int (*)(void *, int, void *))functions[IS_DRAWN_BY_VIEW].original)(host, page, app) & 1);
+}
+
 // Renames the group of the sidebar that holds our pages and gives them icons.
 static void add_section(void) {
     static const unsigned char pages[] = {RUSTCORD_PAGE, PLUGINS_PAGE};
     static const char key[] = "USER_SETTINGS_STAFF_ONLY_SECTION";
-    static const uint16_t staff_icons[] = {0x2e, 0x213, 0x24b, 0x12c}, icons[] = {0x22a, 0x201}; // Settings and PuzzlePiece.
+    const uint16_t staff_icons[] = {rustcord_icon("Beaker"), rustcord_icon("Refresh"), rustcord_icon("StaffBadge"), rustcord_icon("Fire")};
+    const uint16_t icons[] = {rustcord_icon("Settings"), staff_icons[2], rustcord_icon("PuzzlePiece")};
     char *table = rustcord_search(NULL, staff_icons, sizeof staff_icons);
-    if (table) rustcord_write(table + 2, icons, sizeof icons);
+    if (table && staff_icons[0] != NO_ICON && icons[0] != NO_ICON && icons[2] != NO_ICON) rustcord_write(table + 2, icons, sizeof icons);
     for (char *name = NULL; (name = rustcord_search(name, key, sizeof key - 1));) {
         uint64_t start[] = {(uint64_t)name, sizeof key - 1};
         for (uint64_t *group = NULL; (group = rustcord_search(group, start, sizeof start));) {
@@ -282,6 +298,9 @@ static void add_section(void) {
             // The key and the hash of its translation, which does not exist, the name and the pages.
             uint64_t ours[] = {(uint64_t)"RUSTCORD", 8, (uint64_t)"RustCord", 8, 0, (uint64_t)pages, sizeof pages};
             rustcord_write(group, ours, sizeof ours);
+            // The next group, "Other", has the page that became ours at its end.
+            const uint64_t *other = group + 8;
+            if (other[3] == 5 && other[6] == 2 && ((unsigned char *)other[5])[1] == PLUGINS_PAGE) rustcord_write(group + 14, &(uint64_t){1}, 8);
             return;
         }
     }
@@ -293,14 +312,11 @@ void rustcord_start_settings(void) {
     snprintf(library, sizeof library, "%s", preload ? preload : "");
     load();
     if (rustcord_find("Settings", functions, FUNCTIONS)) return;
-    add_element = rustcord_called(&functions[ELEMENT_USER], 0x51);
     row_to_element = rustcord_called(&functions[ROW_USER], 0x36);
-    switch_to_element = rustcord_called(&functions[SWITCH_USER], 0x7d);
     section_to_element = rustcord_called(&functions[SECTION_USER], 0xd0);
-    // Where the view keeps the open page: the function starts by reading it.
-    char *read = memmem(functions[DRAW_PAGE].original, 0x200, "\x41\x8a\x84\x24", 4);
-    if (!add_element || !row_to_element || !switch_to_element || !section_to_element || !read) { rustcord_missing("Settings", "open page"); return; }
-    memcpy(&page_offset, read + 4, sizeof page_offset);
+    // Where the view keeps the open page: the function reads it before anything else of that kind, in one of two ways.
+    page_offset = rustcord_number(&functions[DRAW_PAGE], "41 8a 84 24|41 0f b6 84 24");
+    if (!row_to_element || !section_to_element || !page_offset) { rustcord_missing("Settings", "open page"); return; }
     rustcord_replace(functions, FUNCTIONS);
     add_section();
 }

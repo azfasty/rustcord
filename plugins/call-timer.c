@@ -22,11 +22,15 @@ static Function functions[FUNCTIONS] = {
     [PANEL] = {"draw the voice panel",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 ce 4c 89 c3 89 cd 41 89 d7 48 89 74 24 28 48 89 7c 24 30 4c 89 "
         "c7 4c 89 ce ff 15 ?? ?? ?? ??", draw_panel, 0, NULL},
-    [STATUS] = {"status of the call",
+    [STATUS] = {"status of the call", // The second one is 3 bytes longer.
         "55 41 57 41 56 41 54 53 48 83 ec 70 49 89 f6 48 89 fb 4c 8d 7c 24 38 4c 89 ff ff 15 ?? ?? ?? ?? 41 8a 6f 10 45 8a 67 11 "
         "48 8d 15 ?? ?? ?? ?? 4c 8d 7c 24 38 4c 89 ff 4c 89 f6 ff 15 ?? ?? ?? ?? 49 8b 17 48 83 c2 10 41 0f b6 f4 48 8d 7c 24 08 "
         "ff 15 ?? ?? ?? ?? 48 8b 74 24 10 48 8b 54 24 18 48 8d 7c 24 58 ff 15 ?? ?? ?? ?? 48 8b 44 24 68 48 89 44 24 30 0f 10 44 "
-        "24 58 0f 29 44 24 20 48 8d 7c 24 08 e8 ?? ?? ?? ??", NULL, 0, NULL},
+        "24 58 0f 29 44 24 20 48 8d 7c 24 08 e8 ?? ?? ?? ??|"
+        "55 41 57 41 56 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 f6 48 89 fb 4c 8d 7c 24 58 4c 89 ff ff 15 ?? ?? ?? ?? 41 8a 6f 10 45 "
+        "8a 67 11 48 8d 15 ?? ?? ?? ?? 4c 8d 7c 24 58 4c 89 ff 4c 89 f6 ff 15 ?? ?? ?? ?? 49 8b 17 48 83 c2 10 41 0f b6 f4 48 8d "
+        "7c 24 08 ff 15 ?? ?? ?? ?? 48 8b 74 24 10 48 8b 54 24 18 48 8d 7c 24 40 ff 15 ?? ?? ?? ?? 48 8b 44 24 50 48 89 44 24 30 "
+        "0f 10 44 24 40 0f 29 44 24 20 48 8d 7c 24 08 e8 ?? ?? ?? ??", NULL, 0, NULL},
     [BANNER] = {"draw a banner with a timer",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 49 89 cf 49 89 d4 49 89 f5 48 89 fb 48 8b 6e 38 48 8d 7c 24 10 48 89 "
         "2f ff 15 ?? ?? ?? ?? 48 89 44 24 08 48 8d 74 24 18 c6 46 08 18 48 8d 05 ?? ?? ?? ?? 48 89 46 10 48 c7 46 18 0f 00 00 00 "
@@ -84,8 +88,9 @@ static void *status_text(String *out, unsigned char status, const void *language
 void rustcord_start_call_timer(void) {
     if (rustcord_find("CallTimer", functions, FUNCTIONS)) return;
     window_state = rustcord_called(&functions[PANEL], 0x2c);
-    text.original = rustcord_called(&functions[STATUS], 0x50);
-    drop_text = rustcord_called(&functions[STATUS], 0x84);
+    int longer = ((const unsigned char *)functions[STATUS].original)[9] == 0x81 ? 3 : 0;
+    text.original = rustcord_called(&functions[STATUS], 0x50 + longer);
+    drop_text = rustcord_called(&functions[STATUS], 0x84 + longer);
     count_seconds = rustcord_called(&functions[BANNER], 0x64);
     if (!window_state || !text.original || !drop_text || !count_seconds) { rustcord_missing("CallTimer", "a function that others call"); return; }
     voice_changed = rustcord_on("VOICE_STATE_UPDATE", on_voice);
