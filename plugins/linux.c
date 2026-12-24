@@ -101,6 +101,8 @@ int rustcord_run(const char *command, const char *argument) {
     return !posix_spawnp(&pid, "sh", NULL, NULL, arguments, environ) && waitpid(pid, &status, 0) == pid && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+Pair rustcord_pair(void *function, const uint64_t a[6]) { return ((Pair (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))function)(a[0], a[1], a[2], a[3], a[4], a[5]); }
+
 void rustcord_open(const char *what) { rustcord_run("xdg-open \"$0\" &", what); }
 
 void rustcord_notify(const char *text) {

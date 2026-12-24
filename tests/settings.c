@@ -46,7 +46,7 @@ char *rustcord_supporters(const char *group) { const char *names = supporters[!s
 
 // A page is the titles and the names that were added to it.
 static char drawn[1024];
-static void fake_section(void *out, Section *section, const void *location) { ((Element *)out)->words[0] = (uint64_t)section->title.at, ((Element *)out)->words[1] = (uint64_t)section->texts[0].at; assert(strlen(section->texts[0].at) == section->texts[0].len); }
+static void fake_section(void *out, Section *section, const void *location) { (void)location; ((Element *)out)->words[0] = (uint64_t)section->title.at, ((Element *)out)->words[1] = (uint64_t)section->texts[0].at; assert(strlen(section->texts[0].at) == section->texts[0].len); }
 static void fake_add(Section *section, Element *element) { (void)section; snprintf(drawn + strlen(drawn), sizeof drawn - strlen(drawn), "%s: %s\n", (char *)element->words[0], (char *)element->words[1]); }
 static void expect_supporters(const char *top, const char *all, const char *expected) {
     supporters[1] = top, supporters[0] = all;

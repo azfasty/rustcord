@@ -106,18 +106,18 @@ void *rustcord_search(const void *previous, const void *bytes, size_t len) {
 typedef struct { const char *name; size_t len; EventHandler handler; } Entry;
 typedef struct { const char *name; size_t len; uint64_t drawing[8]; } Icon;
 static Entry *events;
+enum { NEAR_EVENTS = 1 << 20 };
 static const Icon *icons;
 
-static int is_text(const char *text, size_t len) {
+static const Part *part_of(const void *at) {
     const Program *program = rustcord_program();
-    for (const Part *part = program->parts; part < program->parts + program->count && len && len < 64; part++)
-        if (text >= part->start && text < part->end && len <= (size_t)(part->end - text)) return 1;
-    return 0;
+    for (const Part *part = program->parts; part < program->parts + program->count; part++) if ((char *)at >= part->start && (char *)at < part->end) return part;
+    return NULL;
 }
 
-__attribute__((no_sanitize("address")))
-static int is_event(const Entry *entry) {
-    return entry->len > 2 && is_text(entry->name, entry->len) && strspn(entry->name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") >= entry->len;
+static int is_text(const char *text, size_t len) {
+    const Part *part = len && len < 64 ? part_of(text) : NULL;
+    return part && len <= (size_t)(part->end - text);
 }
 
 __attribute__((no_sanitize("address")))
@@ -149,17 +149,30 @@ int rustcord_icon(const char *name) {
     return NO_ICON;
 }
 
+// Discord can have the same events in several tables that are close to each other: all of them change.
 __attribute__((no_sanitize("address")))
 EventHandler rustcord_on(const char *event, EventHandler handler) {
+    static EventHandler ours[64];
+    static int count;
+    EventHandler before = NULL;
     find_tables();
-    for (int step = -1; events && step < 2; step += 2)
-        for (Entry *entry = events; is_event(entry); entry += step) {
-            if (!is_named(entry->name, entry->len, event)) continue;
-            EventHandler before = entry->handler;
-            rustcord_write(&entry->handler, &handler, sizeof handler);
-            return before;
-        }
-    return NULL;
+    const Part *part = part_of(events);
+    if (!part || count == sizeof ours / sizeof *ours) return NULL;
+    const char *start = part->start + ((char *)events - part->start) % 8, *end = part->end - sizeof(Entry);
+    if ((char *)events - start > NEAR_EVENTS) start = (char *)events - NEAR_EVENTS;
+    if (end - (char *)events > NEAR_EVENTS) end = (char *)events + NEAR_EVENTS;
+    for (const char *at = start; at <= end; at += 8) {
+        Entry *entry = (Entry *)at;
+        if (!is_named(entry->name, entry->len, event) || (before && entry->handler != before)) continue;
+        const Part *code = part_of((void *)entry->handler);
+        int is_ours = 0;
+        for (int i = 0; i < count; i++) is_ours |= entry->handler == ours[i];
+        if (!is_ours && (!code || !code->is_code)) continue; // Another kind of list.
+        before = entry->handler;
+        rustcord_write(&entry->handler, &handler, sizeof handler);
+    }
+    if (before) ours[count++] = handler;
+    return before;
 }
 
 char rustcord_starting[4096];

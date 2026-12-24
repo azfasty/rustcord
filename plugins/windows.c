@@ -136,6 +136,22 @@ void *rustcord_called(const Function *function, size_t offset) {
     return (void *)(at + distance);
 }
 
+// Rust gives both values in registers, which C cannot do on Windows.
+void rustcord_call(Pair *out, void *function, const uint64_t arguments[6]) __attribute__((visibility("hidden")));
+__asm__(
+    ".text\n.globl rustcord_call\n.def rustcord_call; .scl 2; .type 32; .endef\n.seh_proc rustcord_call\nrustcord_call:\n"
+    "push %rbx\n.seh_pushreg %rbx\nsub $0x30, %rsp\n.seh_stackalloc 0x30\n.seh_endprologue\n"
+    "mov %rcx, %rbx\nmov %rdx, %rax\nmov %r8, %r10\n"
+    "mov 0x20(%r10), %r11\nmov %r11, 0x20(%rsp)\nmov 0x28(%r10), %r11\nmov %r11, 0x28(%rsp)\n"
+    "mov (%r10), %rcx\nmov 8(%r10), %rdx\nmov 0x10(%r10), %r8\nmov 0x18(%r10), %r9\ncall *%rax\n"
+    "mov %rax, (%rbx)\nmov %rdx, 8(%rbx)\nadd $0x30, %rsp\npop %rbx\nret\n.seh_endproc\n");
+
+Pair rustcord_pair(void *function, const uint64_t arguments[6]) {
+    Pair out;
+    rustcord_call(&out, function, arguments);
+    return out;
+}
+
 void rustcord_write(void *at, const void *bytes, size_t len) {
     DWORD before;
     if (!VirtualProtect(at, len, PAGE_READWRITE, &before)) return;

@@ -11,13 +11,16 @@ void rustcord_replace(Function *list, int count) { assert(list == &text ? count 
 static uint64_t state[7];
 static int window, app, freed, handled, counted, drawn;
 static int64_t given;
-static Seconds next = {1, 0};
+static Pair next = {{1, 0}};
 static const char *status_name = "Voice Connected";
 static void *fake_state(void *w, void *a) { assert(w == &window && a == &app); return state; }
 static void fake_drop(String *string) { if (string->capacity) free(string->at), freed++; }
-static Seconds fake_count(void *s, const ElementId *id, int64_t since, int is_paused, void *w, void *a) {
-    assert(s == state && id->kind == NAME && id->text_kind == STATIC && id->len == strlen(id->text) && !is_paused && w == &window && a == &app);
-    given = since, counted++;
+static void fake_count(void) {}
+Pair rustcord_pair(void *function, const uint64_t with[6]) {
+    const ElementId *id = (const ElementId *)with[1];
+    assert(function == (void *)fake_count && with[0] == (uint64_t)state && id->kind == NAME && id->text_kind == STATIC && id->len == strlen(id->text));
+    assert(!with[3] && with[4] == (uint64_t)&window && with[5] == (uint64_t)&app);
+    given = with[2], counted++;
     return next;
 }
 static void *fake_text(String *out, unsigned char status, const void *language) {
@@ -86,12 +89,12 @@ int main(void) {
     event("{\"guild_id\":\"1\",\"user_id\":\"7\",\"channel_id\":\"10\",\"self_mute\":false}");
     assert(start >= before && start <= time(NULL) * 1000ll + 1000);
     expect("Voice Connected 0:00"), assert(counted == 1 && given == start);
-    next.value = 9, expect("Voice Connected 0:09");
-    next.value = 754, expect("Voice Connected 12:34");
-    next.value = 3599, expect("Voice Connected 59:59");
-    next.value = 3600, expect("Voice Connected 1:00:00");
-    next.value = 360000 + 61, expect("Voice Connected 100:01:01");
-    next.is_some = 0, expect("Voice Connected 0:00"), next = (Seconds){1, 5};
+    next.words[1] = 9, expect("Voice Connected 0:09");
+    next.words[1] = 754, expect("Voice Connected 12:34");
+    next.words[1] = 3599, expect("Voice Connected 59:59");
+    next.words[1] = 3600, expect("Voice Connected 1:00:00");
+    next.words[1] = 360000 + 61, expect("Voice Connected 100:01:01");
+    next.words[0] = 0, expect("Voice Connected 0:00"), next = (Pair){{1, 5}};
     status = VIDEO_CONNECTED, status_name = "Vidéo connectée", expect("Vidéo connectée 0:05");
     status = 3, status_name = "Connecting", expect("Connecting");
     status = VOICE_CONNECTED;

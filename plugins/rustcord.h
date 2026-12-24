@@ -32,6 +32,9 @@ void rustcord_hook(const char *plugin, Function *functions, int count);
 // What a function calls or points to at an offset, for functions that look like others. Its code must
 // cover the instruction.
 void *rustcord_called(const Function *function, size_t offset);
+// Calls one of Discord's functions that gives two values at once, with up to six arguments.
+typedef struct { uint64_t words[2]; } Pair;
+Pair rustcord_pair(void *function, const uint64_t arguments[6]);
 // The number that follows some code near the start of a function, such as where Discord keeps something,
 // or 0 if that code is not there.
 int rustcord_number(const Function *function, const char *code);
