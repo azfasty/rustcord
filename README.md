@@ -33,7 +33,7 @@ When an update brings new plugins, Discord's What's New window shows them once. 
 
 Discord's settings get a RustCord section with two pages.
 
-**RustCord** has buttons to check for updates, edit your QuickCSS, open the settings folder, reload the badges and restart Discord, the names of RustCord's supporters, and three switches, all on:
+**RustCord** has buttons to check for updates, edit your QuickCSS, open the settings folder, reload the badges, restart Discord and join the RustCord server, the names of RustCord's supporters, and three switches, all on:
 
 | Setting | What it does |
 | ------- | ------------ |
@@ -140,6 +140,10 @@ Logs are lost when Discord closes. Edits of your own messages and of bots are no
 To add a plugin, put its `.c` file in `plugins/` and list it in `rustcord.h`, `rustcord.c` and `settings.c`.
 
 Run the tests with `./tests/run.sh`. They do not need Discord.
+
+## Support
+
+RustCord is free, and every plugin is for everyone. If you want to help, open a ticket on the [RustCord server](https://discord.gg/RSkH6nmZUm). As a thank you, gifts of 7 € or more get a custom badge on your profile, for life. The top supporters can have an animated one, and a decoration around their avatar. Names that look like staff, such as "moderator", are refused.
 
 ## Warning
 

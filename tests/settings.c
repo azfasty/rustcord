@@ -135,6 +135,8 @@ int main(void) {
     assert(refreshes == 1);
     on_button((size_t[]){UPDATE}, NULL, NULL, NULL);
     assert(checks == 1 && redrawn == 3 && !restarts);
+    on_button((size_t[]){SUPPORT}, NULL, NULL, NULL);
+    assert(!strcmp(ran, "xdg-open \"$0\" &|https://discord.gg/RSkH6nmZUm"));
     on_button((size_t[]){RESTART}, NULL, NULL, NULL);
     assert(checks == 1 && restarts == 1);
 

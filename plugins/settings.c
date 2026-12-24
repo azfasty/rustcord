@@ -29,13 +29,14 @@ static const struct { const char *id, *name, *description; } plugins[PLUGINS] = 
 int rustcord_enabled[PLUGINS] = {[CUSTOM_CSS] = 1, [BLOCK_ANALYTICS] = 1, [AUTOMATIC_UPDATES] = 1, [MESSAGE_LOGGER] = 1, [SILENT_TYPING] = 1, [PLATFORM_VIEWER] = 1, [RELATIONSHIP_NOTIFIER] = 1, [CALL_TIMER] = 1, [READ_ALL_NOTIFICATIONS] = 1, [NO_F1] = 1};
 static int is_new[PLUGINS]; // Added since the last start.
 
-enum { UPDATE, EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, VIEW_SOURCE, ACTIONS };
+enum { UPDATE, EDIT_CSS, OPEN_FOLDER, REFRESH_BADGES, RESTART, SUPPORT, VIEW_SOURCE, ACTIONS };
 static const struct { const char *id, *name, *description, *button; } actions[ACTIONS] = {
     [UPDATE] = {"rustcord-update", "Updates", NULL, "Check for Updates"},
     [EDIT_CSS] = {"rustcord-edit-css", "QuickCSS", "Change the colors of Discord with the variables of its themes.", "Edit QuickCSS"},
     [OPEN_FOLDER] = {"rustcord-open-folder", "Settings folder", "Where RustCord keeps your choices and your QuickCSS.", "Open Settings Folder"},
     [REFRESH_BADGES] = {"rustcord-refresh-badges", "Badges", "Downloads the badges of profiles again, to see a new one now.", "Refresh Badges"},
     [RESTART] = {"rustcord-restart", "Restart", "Quits Discord and opens it again.", "Restart Discord"},
+    [SUPPORT] = {"rustcord-support", "Support RustCord", "Gifts of 7 € or more get a custom badge, for life. Open a ticket on the RustCord server.", "Join Server"},
     [VIEW_SOURCE] = {"rustcord-view-source", "Source code", "RustCord is free software.", "View Source Code"},
 };
 
@@ -189,6 +190,7 @@ static void on_button(const size_t *action, const void *event, void *window, voi
     if (*action == EDIT_CSS) edit_css();
     if (*action == OPEN_FOLDER) rustcord_path(path, ""), rustcord_run("xdg-open \"$0\" &", path);
     if (*action == REFRESH_BADGES) rustcord_refresh_badges();
+    if (*action == SUPPORT) rustcord_run("xdg-open \"$0\" &", "https://discord.gg/RSkH6nmZUm");
     if (*action == VIEW_SOURCE) rustcord_run("xdg-open \"$0\" &", "https://github.com/azfasty/rustcord");
     if (*action == RESTART) rustcord_restart();
 }
