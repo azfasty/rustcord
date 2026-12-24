@@ -1,6 +1,7 @@
 // Starts the plugins in Discord, and finds and hooks its functions for them.
 #define _GNU_SOURCE
 #include <link.h>
+#include <pthread.h>
 #include <spawn.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -238,15 +239,70 @@ void rustcord_notify(const char *text) {
     free(safe);
 }
 
-__attribute__((constructor)) static void start(void) {
-    // Discord's launcher loads this too. It has to give LD_PRELOAD to Discord, so leave it alone.
+// Discord opens itself again after Ctrl+R or an update. It needs RustCord again then, but the other programs that it opens do not.
+static char *preload; // What to add to the environment.
+static char starting[4096]; // A file with one byte for each start that ended in a crash.
+
+static int is_discord(const char *file, char *const *arguments) {
+    const char *name = strrchr(file, '/');
+    if (strncasecmp(name ? name + 1 : file, "discord", 7)) return 0;
+    while (*arguments) if (!strncmp(*arguments++, "--type=", 7)) return 0; // A part of its browser.
+    return 1;
+}
+
+static int start_program(pid_t *pid, const char *file, const posix_spawn_file_actions_t *actions, const posix_spawnattr_t *attributes, char *const *arguments, char *const *environment) {
+    size_t count = 0;
+    while (environment[count]) count++;
+    char *longer[count + 2];
+    if (is_discord(file, arguments)) {
+        memcpy(longer, environment, count * sizeof *longer);
+        longer[count] = preload, longer[count + 1] = NULL;
+        environment = longer;
+        unlink(starting);
+    }
+    return posix_spawnp(pid, file, actions, attributes, arguments, environment);
+}
+
+static void *start_lasted(void *unused) {
+    sleep(10);
+    unlink(starting);
+    return unused;
+}
+
+static void quit(int status) {
+    if (!status) unlink(starting);
+    _exit(status);
+}
+
+// An update of Discord could make RustCord crash it. After two crashes in a row just after it started, it starts once without RustCord.
+static int is_safe(void) {
+    pthread_t thread;
+    rustcord_path(starting, "starting");
+    FILE *file = fopen(starting, "a");
+    if (!file) return 1;
+    fseek(file, 0, SEEK_END);
+    int safe = ftell(file) < 2;
+    if (safe) fputc('.', file);
+    fclose(file);
+    if (!safe) unlink(starting);
+    else if (!pthread_create(&thread, NULL, start_lasted, NULL)) pthread_detach(thread);
+    return safe;
+}
+
+__attribute__((constructor)) static void start(int argc, char **argv) {
+    // Discord's launcher loads this too, and so does the copy of Discord that waits to open it again. They
+    // have to give LD_PRELOAD to Discord, so leave them alone.
+    static Function calls[] = {{"start a program", NULL, start_program, 0, posix_spawnp}, {"quit", NULL, quit, 0, _exit}};
     char path[4096], text[400];
     ssize_t len = readlink("/proc/self/exe", path, sizeof path - 1);
     path[len < 0 ? 0 : len] = 0;
-    const char *name = strrchr(path, '/');
-    if (!name || strcmp(name, "/discord-phoenix")) return;
-    rustcord_start_settings();
-    unsetenv("LD_PRELOAD"); // Programs that Discord opens must not inherit it.
+    const char *name = strrchr(path, '/'), *libraries = getenv("LD_PRELOAD");
+    if (!name || strcmp(name, "/discord-phoenix") || (argc > 1 && !strcmp(argv[1], "--phoenix-linux-relaunch"))) return;
+    if (libraries && asprintf(&preload, "LD_PRELOAD=%s", libraries) > 0) rustcord_replace(calls, 2);
+    int safe = is_safe();
+    if (safe) rustcord_start_settings();
+    unsetenv("LD_PRELOAD");
+    if (!safe) { rustcord_notify("Discord crashed twice just after it started, so RustCord is off this time. If this happens again, update RustCord."); return; }
     rustcord_start_custom_css();
     rustcord_start_block_analytics();
     rustcord_start_badges();

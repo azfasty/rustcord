@@ -17,7 +17,7 @@ cd rustcord
 
 Quit Discord, then start it from the app menu. To update RustCord, run `git pull` and `./install.sh` again. To remove it, run `./install.sh --remove`.
 
-When Discord restarts itself after an update, RustCord is not loaded. Quit it and start it from the app menu again.
+RustCord stays when Discord restarts itself, with Ctrl+R or after an update. If Discord crashes twice in a row just after it started, it starts once without RustCord, so that an update can never lock you out.
 
 ## Settings
 

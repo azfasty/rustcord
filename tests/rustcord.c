@@ -114,6 +114,37 @@ int main(void) {
     for (int i = 0; i < 500 && access("told", R_OK); i++) usleep(10000);
     file = fopen("told", "r");
     assert(file && fread(told, 1, sizeof told - 1, file) && !strcmp(told, "-a|RustCord|RustCord|-a &lt;b>\"$HOME\" &amp; `x`\n\\|"));
-    fclose(file), unlink("told"), unlink("notify-send"), rmdir(folder);
+    fclose(file), unlink("told"), unlink("notify-send");
+
+    // Only Discord gets RustCord again, in all the ways that it opens itself.
+    char *no_arguments[] = {"x", NULL}, *browser[] = {"x", "--url", "--type=renderer", NULL};
+    assert(is_discord("/usr/share/discord/discord", no_arguments) && is_discord("a/bin/discord-phoenix", no_arguments) && is_discord("Discord", no_arguments));
+    assert(!is_discord("a/discord-phoenix", browser) && !is_discord("/home/discord/firefox", no_arguments) && !is_discord("xdg-open", no_arguments) && !is_discord("", no_arguments));
+    preload = "LD_PRELOAD=";
+    for (int n = 0; n < 2; n++) {
+        const char *program = n ? "./other" : "./discord";
+        pid_t pid;
+        int status;
+        file = fopen(program, "w");
+        fputs("#!/bin/sh\n[ \"$A\" = b ] && [ \"$1\" = c ] && [ -z \"$LD_PRELOAD\" ] && exit ${LD_PRELOAD+5}\nexit 1\n", file);
+        assert(!fclose(file) && !chmod(program, 0700));
+        assert(!start_program(&pid, program, NULL, NULL, (char *[]){"x", "c", NULL}, (char *[]){"A=b", NULL}) && waitpid(pid, &status, 0) == pid);
+        assert(WIFEXITED(status) && WEXITSTATUS(status) == (n ? 0 : 5));
+        unlink(program);
+    }
+
+    // After two crashes, one start is without RustCord. A normal exit is not a crash.
+    setenv("XDG_CONFIG_HOME", folder, 1);
+    assert(is_safe() && access(starting, F_OK)); // The folder is not there yet.
+    assert(!mkdir("rustcord", 0700));
+    for (int i = 0; i < 2; i++) assert(is_safe() && is_safe() && !is_safe() && access(starting, F_OK));
+    for (int code = 0; code < 2; code++) {
+        int status;
+        assert(is_safe() && !access(starting, F_OK));
+        pid_t pid = fork();
+        if (!pid) quit(code);
+        assert(waitpid(pid, &status, 0) == pid && WEXITSTATUS(status) == code && (access(starting, F_OK) == 0) == code);
+    }
+    unlink(starting), rmdir("rustcord"), rmdir(folder);
     puts("TEST_RUSTCORD_OK");
 }
