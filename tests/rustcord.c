@@ -1,4 +1,5 @@
 #include "../plugins/rustcord.c"
+#include "../plugins/linux.c"
 #include <assert.h>
 #include <sys/stat.h>
 
@@ -159,16 +160,16 @@ int main(void) {
 
     // After two crashes, one start is without RustCord. A normal exit is not a crash.
     setenv("XDG_CONFIG_HOME", folder, 1);
-    assert(is_safe() && access(starting, F_OK)); // The folder is not there yet.
+    assert(is_safe() && access(rustcord_starting, F_OK)); // The folder is not there yet.
     assert(!mkdir("rustcord", 0700));
-    for (int i = 0; i < 2; i++) assert(is_safe() && is_safe() && !is_safe() && access(starting, F_OK));
+    for (int i = 0; i < 2; i++) assert(is_safe() && is_safe() && !is_safe() && access(rustcord_starting, F_OK));
     for (int code = 0; code < 2; code++) {
         int status;
-        assert(is_safe() && !access(starting, F_OK));
+        assert(is_safe() && !access(rustcord_starting, F_OK));
         pid_t pid = fork();
         if (!pid) quit(code);
-        assert(waitpid(pid, &status, 0) == pid && WEXITSTATUS(status) == code && (access(starting, F_OK) == 0) == code);
+        assert(waitpid(pid, &status, 0) == pid && WEXITSTATUS(status) == code && (access(rustcord_starting, F_OK) == 0) == code);
     }
-    unlink(starting), rmdir("rustcord"), rmdir(folder);
+    unlink(rustcord_starting), rmdir("rustcord"), rmdir(folder);
     puts("TEST_RUSTCORD_OK");
 }

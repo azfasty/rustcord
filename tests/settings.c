@@ -23,7 +23,7 @@ void *rustcord_search(const void *previous, const void *bytes, size_t len) {
 }
 void rustcord_write(void *at, const void *bytes, size_t len) { memcpy(at, bytes, len); }
 void rustcord_path(char path[4096], const char *name) { snprintf(path, 4096, "%s/rustcord/%s", dir, name); }
-int rustcord_run(const char *command, const char *argument) { return snprintf(ran, sizeof ran, "%s|%s", command, argument), 0; }
+void rustcord_open(const char *what) { snprintf(ran, sizeof ran, "%s", what); }
 
 static int refreshes, checks, restarts;
 void rustcord_check_for_updates(void) { checks++; }
@@ -46,7 +46,7 @@ char *rustcord_supporters(const char *group) { const char *names = supporters[!s
 
 // A page is the titles and the names that were added to it.
 static char drawn[1024];
-static void fake_section(void *out, Section *section) { ((Element *)out)->words[0] = (uint64_t)section->title.at, ((Element *)out)->words[1] = (uint64_t)section->texts[0].at; assert(strlen(section->texts[0].at) == section->texts[0].len); }
+static void fake_section(void *out, Section *section, const void *location) { ((Element *)out)->words[0] = (uint64_t)section->title.at, ((Element *)out)->words[1] = (uint64_t)section->texts[0].at; assert(strlen(section->texts[0].at) == section->texts[0].len); }
 static void fake_add(Section *section, Element *element) { (void)section; snprintf(drawn + strlen(drawn), sizeof drawn - strlen(drawn), "%s: %s\n", (char *)element->words[0], (char *)element->words[1]); }
 static void expect_supporters(const char *top, const char *all, const char *expected) {
     supporters[1] = top, supporters[0] = all;
@@ -167,7 +167,7 @@ int main(void) {
     // Editing the QuickCSS never replaces it.
     rustcord_path(path, "quick.css");
     on_button((size_t[]){EDIT_CSS}, NULL, NULL, NULL);
-    assert(strstr(ran, "xdg-open") && strstr(ran, path) && !access(path, F_OK));
+    assert(!strcmp(ran, path) && !access(path, F_OK));
     file = fopen(path, "w");
     fputs("mine", file);
     fclose(file);
@@ -182,11 +182,11 @@ int main(void) {
     on_button((size_t[]){UPDATE}, NULL, NULL, NULL);
     assert(checks == 1 && redrawn == 3 && !restarts);
     on_button((size_t[]){SUPPORT}, NULL, NULL, NULL);
-    assert(!strcmp(ran, "xdg-open \"$0\" &|https://discord.gg/RSkH6nmZUm"));
+    assert(!strcmp(ran, "https://discord.gg/RSkH6nmZUm"));
     on_button((size_t[]){RESTART}, NULL, NULL, NULL);
     assert(checks == 1 && restarts == 1);
 
-    section_to_element = fake_section;
+    make_element = fake_section;
     functions[ADD_ELEMENT].original = fake_add;
     expect_supporters(NULL, NULL, "Supporters: Nobody yet.\n");
     for (int i = 0; i < 2; i++) expect_supporters("Al", "Bo, Cy", "Top Supporters: Al\nSupporters: Bo, Cy\n");

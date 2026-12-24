@@ -1,6 +1,12 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#ifdef _WIN32
+#include "missing.h"
+#define SYSTEM(linux_one, windows_one) windows_one
+#else
+#define SYSTEM(linux_one, windows_one) linux_one // Discord is not compiled in the same way for both.
+#endif
 
 // The first three are on the RustCord page of the settings, the others on the Plugins page.
 enum { CUSTOM_CSS, BLOCK_ANALYTICS, AUTOMATIC_UPDATES, MESSAGE_LOGGER, SILENT_TYPING, NO_REPLY_MENTION, CLEAR_URLS, ANONYMISE_FILE_NAMES, UNINDENT, SEND_TIMESTAMPS, PLATFORM_VIEWER, RELATIONSHIP_NOTIFIER, CALL_TIMER, READ_ALL_NOTIFICATIONS, NO_F1, NEW_SESSIONS, PROFILE_PRESETS, PLUGINS };
@@ -8,7 +14,7 @@ enum { CUSTOM_CSS, BLOCK_ANALYTICS, AUTOMATIC_UPDATES, MESSAGE_LOGGER, SILENT_TY
 extern int rustcord_enabled[PLUGINS];
 
 // One of Discord's functions. The code is how it starts, where ?? is any byte: addresses change with
-// each version. A hook gets the calls made through pointers. If there are direct calls too, moved is
+// each version. On Linux, a hook gets the calls made through pointers. If there are direct calls too, moved is
 // how many of its first bytes can run elsewhere, at least 14, and the code itself is changed. When two
 // versions of Discord start a function differently, the code is one, a |, then the other. A list has the
 // same code as many times as Discord can, and gets them in their order: the last ones can stay NULL.
@@ -77,6 +83,8 @@ void rustcord_delete_preset(const char *name);
 void rustcord_path(char path[4096], const char *name);
 // Runs a shell command, where $0 is the argument, and returns its status, or -1.
 int rustcord_run(const char *command, const char *argument);
+// Opens a file, a folder or a link with the program of the user for it.
+void rustcord_open(const char *what);
 // Shows a notification of the desktop.
 void rustcord_notify(const char *text);
 // The seconds since a time in milliseconds. Discord draws the view that asks again at each new second.

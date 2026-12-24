@@ -49,39 +49,55 @@ static const struct { const char *id, *name, *icon; } actions[ACTIONS] = {
 static void *title(void *out, int page);
 static int is_visible(unsigned char page, size_t flags);
 static void *draw(void *out, void *view, void *window, const uint64_t *context);
-static void *draw_page(void *out, int hash, char **view);
+static void *draw_page SYSTEM((void *out, int hash, char **view), (void *out, char *view, void *more, void *others, void *window, void *app));
 static int is_drawn_by_view(void *host, int page, void *app);
 
 enum { TITLE, IS_VISIBLE, DRAW, DRAW_PAGE, IS_DRAWN_BY_VIEW, NEW_SWITCH, NEW_BUTTON, STORY_CARD, STORY_ROW, STORY_BUTTON, STORY_BOX, SWITCH_ELEMENT, SECTION_USER, ADD_ELEMENT, OTHER_ADD_ELEMENT, REDRAW, FUNCTIONS };
 // To a list, such as the start of a section. Discord has it twice.
-#define ADD \
+#define ADD SYSTEM( \
         "41 57 41 56 53 48 89 f3 49 89 fe 4c 8b 3e 31 f6 4d 85 ff 40 0f 95 c6 ff 15 ?? ?? ?? ?? 49 8b 46 10 4d 85 ff " \
         "74 ?? 49 8b 4e 08 48 89 c2 48 c1 e2 05 4c 89 3c 11 0f 10 43 08 0f 11 44 11 08 48 8b 73 18 48 89 74 11 18 48 " \
-        "ff c0 49 89 46 10 5b 41 5e 41 5f c3"
+        "ff c0 49 89 46 10 5b 41 5e 41 5f c3", \
+        "55 56 48 83 ec ?? 48 8d 6c 24 30 48 c7 45 00 fe ff ff ff 48 89 ce 48 89 55 f8 48 8b 02 31 d2 48 89 45 f0 48 " \
+        "85 c0 0f 95 c2 e8 ?? ?? ?? ?? 90 48 8b 46 10 4c 8b 45 f0 4d 85 c0 74 ?? 48 8b 4e 08 48 89 c2 48 c1 e2 05 4c " \
+        "89 04 11 4c 8b 45 f8 41 0f 10 40 08 0f 11 44 11 08 4d 8b 40 18 4c 89 44 11 18 48 ff c0 48 89 46 10 48 83 c4 " \
+        "38 5e 5d c3")
 static Function functions[FUNCTIONS] = {
     [TITLE] = {"name of a page",
-        "53 48 83 ec 20 48 89 fb 40 0f b6 c6 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 48 8d 05 ?? ?? ?? ?? 49 "
+        SYSTEM("53 48 83 ec 20 48 89 fb 40 0f b6 c6 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 48 8d 05 ?? ?? ?? ?? 49 "
         "89 e0 49 89 00 49 c7 40 08 08 00 00 00 49 c7 40 10 01 00 00 00 49 c7 40 18 00 00 00 00 48 8d 35 ?? ?? ?? ?? "
-        "48 b9 be 2e df fa a9 40 c0 48 ba 16 00 00 00 e9 ?? ?? ?? ??", title, 0, NULL},
+        "48 b9 be 2e df fa a9 40 c0 48 ba 16 00 00 00 e9 ?? ?? ?? ??",
+        "56 48 83 ec ?? 48 89 ce 0f b6 c2 48 8d 0d ?? ?? ?? ?? 48 63 04 81 48 01 c8 ff e0 48 8d 05 ?? ?? ?? ?? 48 8d "
+        "4c 24 30 48 89 01 48 c7 41 08 08 00 00 00 48 c7 41 10 01 00 00 00 48 c7 41 18 00 00 00 00 48 89 4c 24 20 48 "
+        "8d 15 ?? ?? ?? ?? 49 b9 be 2e df fa a9 40 c0 48 41 b8 16 00 00 00 e9 ?? ?? ?? ??"), title, 0, NULL},
     [IS_VISIBLE] = {"is a page in the sidebar",
-        "48 b9 00 00 00 00 00 00 00 01 48 89 f0 48 c1 e8 28 83 e0 01 40 f6 c6 01", is_visible, 17, NULL},
+        SYSTEM("48 b9 00 00 00 00 00 00 00 01 48 89 f0 48 c1 e8 28 83 e0 01 40 f6 c6 01",
+        "49 b8 00 00 00 00 00 00 00 01 48 89 d0 48 c1 e8 28 83 e0 01 f6 c2 01 74 ?? 0f b6 c9 44 8d 49 f7 41 83 f9 0b"), is_visible, 17, NULL},
     [DRAW] = {"draw the staff page",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c6 48 89 cb 48 89 d5 49 89 f5 48 89 7c 24 08 4c 8d "
-        "bc 24 00 01 00 00", draw, 0, NULL},
+        SYSTEM("55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c6 48 89 cb 48 89 d5 49 89 f5 48 89 7c 24 08 4c 8d "
+        "bc 24 00 01 00 00",
+        "55 41 57 41 56 41 55 41 54 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff "
+        "ff ff 4d 89 cc 4d 89 c7 49 89 d6 48 89 cb 4c 8d ad ?? ?? ?? ?? 4c 89 e9 e8 ?? ?? ?? ??"), draw, 0, NULL},
     [DRAW_PAGE] = {"draw the open page",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? ?? 89 ?? 48 89 7c 24 ?? 48 8b 05 ?? ?? ?? ?? 8b 40 20 85 "
-        "c0 74 ?? c6 84 24 ?? ?? 00 00 ff eb ?? 89 f5", draw_page, 0, NULL},
+        SYSTEM("55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? ?? 89 ?? 48 89 7c 24 ?? 48 8b 05 ?? ?? ?? ?? 8b 40 20 85 "
+        "c0 74 ?? c6 84 24 ?? ?? 00 00 ff eb ?? 89 f5",
+        "55 41 57 41 56 41 55 41 54 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff "
+        "ff ff 4d 89 cd 4c 89 85 ?? ?? ?? ?? 48 89 d3 49 89 cc 4c 8b bd ?? ?? ?? ?? 48 8b 8d ?? ?? ?? ??"), draw_page, 0, NULL},
     // Newer versions keep most pages elsewhere, and ask this before they draw the open page as above.
     [IS_DRAWN_BY_VIEW] = {NULL,
         "41 57 41 56 53 49 89 d6 49 89 ff 89 f7 ff 15 ?? ?? ?? ?? 3c ff 74 ?? 89 c3 4c 89 ff ff 15 ?? ?? ?? ?? 48 89 "
         "c7 48 89 d6 4c 89 f2 ff 15 ?? ?? ?? ?? 0f b6 f0 83 e6 01 0f b6 d2 83 e2 01 0f b6 fb 5b 41 5e 41 5f ff 25 ?? "
         "?? ?? ?? 31 c0", is_drawn_by_view, 0, NULL},
     [NEW_SWITCH] = {"new switch",
-        "55 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 48 89 fb c6 44 24 10 18 48 89 74 24 18 48 89 54 24 20", NULL, 0, NULL},
+        SYSTEM("55 41 56 53 48 81 ec ?? ?? ?? ?? 89 cd 48 89 fb c6 44 24 10 18 48 89 74 24 18 48 89 54 24 20",
+        "55 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff ff ff 44 88 cb 48 89 ce "
+        "c6 85 ?? ?? ?? ?? 18 48 89 95 ?? ?? ?? ?? 4c 89 85 ?? ?? ?? ??"), NULL, 0, NULL},
     [NEW_BUTTON] = {"new button",
-        "48 89 f8 48 8b 79 10 48 89 b8 f0 01 00 00 0f 10 01 0f 11 80 e0 01 00 00", NULL, 0, NULL},
+        SYSTEM("48 89 f8 48 8b 79 10 48 89 b8 f0 01 00 00 0f 10 01 0f 11 80 e0 01 00 00",
+        "48 89 c8 49 8b 49 10 48 89 88 f0 01 00 00 41 0f 10 01 0f 11 80 e0 01 00 00 b1 02 88 88 ?? ?? ?? ?? c6 80 ?? "
+        "?? ?? ?? 18 48 89 90 ?? ?? ?? ?? 4c 89 80 ?? ?? ?? ?? 66 ba ff ff 66 89 90 3a 03 00 00"), NULL, 0, NULL},
     [STORY_CARD] = {"card",
-        "55 41 57 41 56 41 54 53 48 81 ec 10 08 00 00 49 89 cf 48 89 d3 49 89 fe 48 89 54 24 30 48 89 4c 24 38 4c 89 "
+        SYSTEM("55 41 57 41 56 41 54 53 48 81 ec 10 08 00 00 49 89 cf 48 89 d3 49 89 fe 48 89 54 24 30 48 89 4c 24 38 4c 89 "
         "cf ff 15 ?? ?? ?? ?? 48 8b 48 10 48 8b 50 18 48 85 c9 74 ?? 83 f9 01 f0 48 ff 02 7e ?? 48 8b 70 20 48 83 fe "
         "ff 74 ?? 48 8b 78 28 48 85 f6 74 ?? 83 fe 02 f0 48 ff 07 7f ?? 0f 0b 4c 8b 40 30 48 8b 40 38 48 89 0c 24 48 "
         "89 54 24 08 48 89 74 24 10 48 89 7c 24 18 4c 89 44 24 20 48 89 44 24 28 48 8d 35 ?? ?? ?? ?? 48 8d 7c 24 40 "
@@ -93,39 +109,60 @@ static Function functions[FUNCTIONS] = {
         "00 00 48 8d 74 24 40 ff 15 ?? ?? ?? ?? 48 8b 0c 24 48 8b 44 24 08 48 85 c9 74 ?? 83 f9 02 75 ?? 48 83 c0 10 "
         "eb ?? 48 83 c0 70 8b 90 b4 01 00 00 48 8d 7c 24 40 48 8d b4 24 b0 04 00 00 ff 15 ?? ?? ?? ?? 48 8b 0c 24 48 "
         "8b 44 24 08 48 85 c9 74 ?? 83 f9 02 75 ?? 48 83 c0 10 eb ?? 48 83 c0 70 8b 90 c0 00 00 00 48 8d bc 24 b0 04 "
-        "00 00 48 8d 74 24 40 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+        "00 00 48 8d 74 24 40 ff 15 ?? ?? ?? ??",
+        "55 41 56 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff ff ff 4c 89 cf 48 "
+        "89 ce 48 8b 8d ?? ?? ?? ?? 4c 89 85 ?? ?? ?? ?? 4c 89 85 ?? ?? ?? ?? 4c 89 8d ?? ?? ?? ??"), NULL, 0, NULL},
     [STORY_ROW] = {"row of buttons",
-        "41 56 53 48 81 ec 18 01 00 00 48 89 f3 49 89 fe 48 8d 35 ?? ?? ?? ?? 48 8d 7c 24 08 ff 15 ?? ?? ?? ?? 48 8d "
+        SYSTEM("41 56 53 48 81 ec 18 01 00 00 48 89 f3 49 89 fe 48 8d 35 ?? ?? ?? ?? 48 8d 7c 24 08 ff 15 ?? ?? ?? ?? 48 8d "
         "bc 24 90 00 00 00 48 8d 74 24 08 ff 15 ?? ?? ?? ?? 48 8d 7c 24 08 48 8d b4 24 90 00 00 00 ff 15 ?? ?? ?? ?? "
-        "bf 08 00 00 00 ff 15 ?? ?? ?? ?? 48 8d bc 24 90 00 00 00", NULL, 0, NULL},
+        "bf 08 00 00 00 ff 15 ?? ?? ?? ?? 48 8d bc 24 90 00 00 00",
+        "55 56 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff ff ff 48 89 95 ?? ?? ?? ?? 48 "
+        "89 ce c6 85 ?? ?? ?? ?? 01 48 8d 15 ?? ?? ?? ?? 48 8d 4d 28 e8 ?? ?? ?? ?? 90 c6 85 ?? ?? ?? ?? 01 48 8d 4d "
+        "a0 48 8d 55 28 e8 ?? ?? ?? ?? 90 c6 85 ?? ?? ?? ?? 01 48 8d 4d 28 48 8d 55 a0 e8 ?? ?? ?? ?? 90 c6 85 ?? ?? "
+        "?? ?? 01 b1 08 e8 ?? ?? ?? ?? 90"), NULL, 0, NULL},
     [STORY_BUTTON] = {"button in a box",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec 48 07 00 00 44 89 cd 4d 89 c6 49 89 cf 49 89 d4 49 89 f5 48 89 fb 48 "
+        SYSTEM("55 41 57 41 56 41 55 41 54 53 48 81 ec 48 07 00 00 44 89 cd 4d 89 c6 49 89 cf 49 89 d4 49 89 f5 48 89 fb 48 "
         "8d 35 ?? ?? ?? ?? 48 89 e7 ff 15 ?? ?? ?? ?? 48 8d bc 24 88 00 00 00 4c 89 ee 4c 89 e2 4c 89 f9 4d 89 f0 ff "
         "15 ?? ?? ?? ?? 48 8d b4 24 88 00 00 00 c6 86 57 03 00 00 00 4c 8d b4 24 e8 03 00 00 ba 60 03 00 00 4c 89 f7 "
         "ff 15 ?? ?? ?? ?? 40 0f b6 d5 48 8d bc 24 88 00 00 00 4c 89 f6 ff 15 ?? ?? ?? ?? 4c 8d b4 24 e8 03 00 00 48 "
-        "89 e6 48 8d 94 24 88 00 00 00 4c 89 f7 ff 15 ?? ?? ?? ?? 48 89 df 4c 89 f6 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+        "89 e6 48 8d 94 24 88 00 00 00 4c 89 f7 ff 15 ?? ?? ?? ?? 48 89 df 4c 89 f6 ff 15 ?? ?? ?? ??",
+        "55 41 57 41 56 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff ff ff 4c 89 "
+        "cf 4c 89 c3 49 89 d6 48 89 ce 4c 8b bd ?? ?? ?? ?? 48 8d 15 ?? ?? ?? ?? 48 8d 8d ?? ?? ?? ?? e8 ?? ?? ?? ??"), NULL, 0, NULL},
     [STORY_BOX] = {"element in a box",
-        "41 56 53 48 81 ec d8 05 00 00 49 89 f6 48 89 fb 48 8d 35 ?? ?? ?? ?? 48 8d bc 24 90 00 00 00 ff 15 ?? ?? ?? "
+        SYSTEM("41 56 53 48 81 ec d8 05 00 00 49 89 f6 48 89 fb 48 8d 35 ?? ?? ?? ?? 48 8d bc 24 90 00 00 00 ff 15 ?? ?? ?? "
         "?? 48 8d bc 24 30 03 00 00 48 8d b4 24 90 00 00 00 ff 15 ?? ?? ?? ?? 48 8d bc 24 90 00 00 00 48 8d b4 24 30 "
         "03 00 00 ff 15 ?? ?? ?? ?? 41 0f 10 06 41 0f 10 4e 10 48 8d 94 24 30 03 00 00 0f 29 4a 10 0f 29 02 48 8d 7c "
-        "24 08 48 8d b4 24 90 00 00 00 ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+        "24 08 48 8d b4 24 90 00 00 00 ff 15 ?? ?? ?? ??",
+        "55 56 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff ff ff 48 89 95 ?? ?? ?? ?? 48 "
+        "89 ce c6 85 ?? ?? ?? ?? 01 48 8d 15 ?? ?? ?? ?? 48 8d 8d ?? ?? ?? ?? e8 ?? ?? ?? ?? 90 c6 85 ?? ?? ?? ?? 01 "
+        "48 8d 4d a0 48 8d 95 ?? ?? ?? ?? e8 ?? ?? ?? ?? 90 c6 85 ?? ?? ?? ?? 01 48 8d 8d ?? ?? ?? ?? 48 8d 55 a0 e8 "
+        "?? ?? ?? ?? 90 48 8b 85 ?? ?? ?? ?? 0f 10 00 0f 10 48 10"), NULL, 0, NULL},
     [SWITCH_ELEMENT] = {"switch to element",
-        "53 48 81 ec ?? ?? ?? ?? 48 89 fb 48 8d 7c 24 10 ba 60 02 00 00 ff 15 ?? ?? ?? ?? c7 84 24 ?? 05 00 00 00 00 "
+        SYSTEM("53 48 81 ec ?? ?? ?? ?? 48 89 fb 48 8d 7c 24 10 ba 60 02 00 00 ff 15 ?? ?? ?? ?? c7 84 24 ?? 05 00 00 00 00 "
         "00 00 48 c7 84 24 70 02 00 00 02 00 00 00 0f 57 c0 0f 11 84 24 ?? 05 00 00 48 c7 04 24 00 00 00 00 c6 84 24 "
         "?? 05 00 00 00 48 c7 84 24 f0 04 00 00 02 00 00 00 48 8d 05 ?? ?? ?? ?? 48 89 84 24 ?? 05 00 00 48 c7 84 24 "
-        "?? 05 00 00 17 00 00 00 48 89 e6 48 89 df ff 15", NULL, 0, NULL},
+        "?? 05 00 00 17 00 00 00 48 89 e6 48 89 df ff 15",
+        "56 48 81 ec ?? ?? ?? ?? 48 89 ce 48 8d 4c 24 30 41 b8 60 02 00 00 e8 ?? ?? ?? ?? c7 84 24 ?? ?? ?? ?? 00 00 "
+        "00 00 48 c7 84 24 ?? ?? ?? ?? 02 00 00 00 0f 57 c0 0f 11 84 24 ?? ?? ?? ?? 48 c7 44 24 20 00 00 00 00 c6 84 "
+        "24 ?? ?? ?? ?? 00 48 c7 84 24 ?? ?? ?? ?? 02 00 00 00 48 8d 05 ?? ?? ?? ?? 48 89 84 24 ?? ?? ?? ?? 48 c7 84 "
+        "24 ?? ?? ?? ?? 17 00 00 00"), NULL, 0, NULL},
     [SECTION_USER] = {"section to element",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 fb 4c 8d b4 24 d8 00 00 00 ba 90 00 00 00 4c 89 f7 "
+        SYSTEM("55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 fb 4c 8d b4 24 d8 00 00 00 ba 90 00 00 00 4c 89 f7 "
         "ff 15 ?? ?? ?? ?? 31 f6 49 83 3e ff 40 0f 95 c6 48 89 df ff 15 ?? ?? ?? ?? 48 89 c7 48 89 d6 ff 15 ?? ?? ?? "
         "?? 4c 8d 73 40 48 8b 43 40 48 8d 4b 08 48 83 f8 03 4c 8b 23 4c 0f 42 e3 4c 0f 43 f1 41 bd 02 00 00 00 4c 0f "
         "43 e8 4d 8b 3e 4d 39 fd 0f 86 ?? ?? ?? ?? 4c 89 f8 48 c1 e0 05 49 01 c4 48 8b ac 24 d8 00 00 00 48 c7 84 24 "
         "d8 00 00 00 ff ff ff ff 48 83 fd ff 0f 84 ?? ?? ?? ?? ba 88 00 00 00 48 8d 7c 24 48 48 8d b4 24 e0 00 00 00 "
-        "ff 15 ?? ?? ?? ?? 48 89 6c 24 40 48 8d 7c 24 20 48 8d 74 24 40 48 8d 15 ?? ?? ?? ?? ff 15 ?? ?? ?? ??", NULL, 0, NULL},
+        "ff 15 ?? ?? ?? ?? 48 89 6c 24 40 48 8d 7c 24 20 48 8d 74 24 40 48 8d 15 ?? ?? ?? ?? ff 15 ?? ?? ?? ??",
+        "55 41 57 41 56 41 55 41 54 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 85 ?? ?? ?? ?? fe ff "
+        "ff ff 48 89 ce 48 8d 7d 30 41 b8 90 00 00 00 48 89 f9 e8 ?? ?? ?? ?? 31 d2 48 83 3f ff 0f 95 c2 c6 85 ?? ?? "
+        "?? ?? 00"), NULL, 0, NULL},
     [ADD_ELEMENT] = {"add an element", ADD, NULL, 0, NULL},
     [OTHER_ADD_ELEMENT] = {"add an element", ADD, NULL, 0, NULL},
     [REDRAW] = {"redraw a view",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d1 89 f2 49 89 fe 89 34 24 89 4c 24 04|"
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d5 41 89 f7 49 89 fd 89 34 24 89 54 24 04", NULL, 0, NULL},
+        SYSTEM("55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d1 89 f2 49 89 fe 89 34 24 89 4c 24 04|"
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d5 41 89 f7 49 89 fd 89 34 24 89 54 24 04",
+        "55 41 57 41 56 41 55 41 54 56 57 53 48 81 ec ?? ?? ?? ?? 48 8d ac 24 ?? ?? ?? ?? 48 c7 45 70 fe ff ff ff 45 "
+        "89 c6 41 89 d7 48 89 cf 89 55 60"), NULL, 0, NULL},
 };
 // Discord's numbers for its pages. Ours take the place of three, and are drawn by the code of the last.
 enum { PRESETS_PAGE = 0x16, RUSTCORD_PAGE, PLUGINS_PAGE = 0x19 };
@@ -143,7 +180,7 @@ _Static_assert(sizeof(Switch) == 0x260 && offsetof(Switch, click) == 0x248 && of
 
 static uint32_t view_id[2];
 static int open_page, page_offset;
-static void (*section_to_element)(void *out, Section *section);
+static void (*make_element)(void *out, Section *section, const void *location);
 // What Discord makes boxes with. Each one changes a box, and writes it to its first argument.
 static void (*new_box)(Box *out, const void *location), (*add_border)(Box *out, Box *box);
 static void (*set_padding)(Box *out, Box *box, float size), (*set_corners)(Box *out, Box *box, float size);
@@ -217,7 +254,7 @@ static void edit_css(void) {
               "    /* --text-default: #cdd6f4; */\n}\n", file);
         fclose(file);
     }
-    rustcord_run("xdg-open \"$0\" &", path);
+    rustcord_open(path);
 }
 
 static void on_button(const size_t *action, const void *event, void *window, void *app) {
@@ -225,12 +262,12 @@ static void on_button(const size_t *action, const void *event, void *window, voi
     (void)event;
     if (*action == UPDATE) rustcord_check_for_updates(), redraw(app);
     if (*action == SAVE_PRESET) rustcord_save_preset(window, app), redraw(app);
-    if (*action == OPEN_PRESETS) rustcord_path(path, "presets"), mkdir(path, 0700), rustcord_run("xdg-open \"$0\" &", path);
+    if (*action == OPEN_PRESETS) rustcord_path(path, "presets"), mkdir(path, 0700), rustcord_open(path);
     if (*action == EDIT_CSS) edit_css();
-    if (*action == OPEN_FOLDER) rustcord_path(path, ""), rustcord_run("xdg-open \"$0\" &", path);
+    if (*action == OPEN_FOLDER) rustcord_path(path, ""), rustcord_open(path);
     if (*action == REFRESH_BADGES) rustcord_refresh_badges();
-    if (*action == SUPPORT) rustcord_run("xdg-open \"$0\" &", "https://discord.gg/RSkH6nmZUm");
-    if (*action == VIEW_SOURCE) rustcord_run("xdg-open \"$0\" &", "https://github.com/azfasty/rustcord");
+    if (*action == SUPPORT) rustcord_open("https://discord.gg/RSkH6nmZUm");
+    if (*action == VIEW_SOURCE) rustcord_open("https://github.com/azfasty/rustcord");
     if (*action == RESTART) rustcord_restart();
 }
 
@@ -274,6 +311,8 @@ static Section new_section(const char *name) {
     const Text none = {0xff, NULL, 0};
     return (Section){0, (void *)8, 0, name ? text(name) : none, {none, none}, &location, {0}, 3};
 }
+
+static void section_to_element(void *out, Section *section) { make_element(out, section, &location); }
 
 static void add_element(Section *section, Element *element) { ((void (*)(Section *, Element *))functions[ADD_ELEMENT].original)(section, element); }
 
@@ -420,10 +459,10 @@ static void *draw(void *out, void *view, void *window, const uint64_t *context) 
 }
 
 // Discord has nothing to draw for our first page, so the second is open for the time of the call.
-static void *draw_page(void *out, int hash, char **view) {
-    unsigned char *page = (unsigned char *)*view + page_offset, saved = *page;
+static void *draw_page SYSTEM((void *out, int hash, char **view), (void *out, char *view, void *more, void *others, void *window, void *app)) {
+    unsigned char *page = (unsigned char *)SYSTEM(*view, view) + page_offset, saved = *page;
     if (is_ours(saved)) open_page = saved, *page = PLUGINS_PAGE;
-    void *result = ((void *(*)(void *, int, char **))functions[DRAW_PAGE].original)(out, hash, view);
+    void *result = ((void *(*) SYSTEM((void *, int, char **), (void *, char *, void *, void *, void *, void *)))functions[DRAW_PAGE].original) SYSTEM((out, hash, view), (out, view, more, others, window, app));
     *page = saved;
     open_page = 0;
     return result;
@@ -460,18 +499,18 @@ static void add_section(void) {
 void rustcord_start_settings(void) {
     if (rustcord_find("Settings", functions, FUNCTIONS)) return;
     const struct { void *to; int function; size_t offset; } calls[] = {
-        {&theme, STORY_CARD, 0x25}, {&new_box, STORY_CARD, 0x90}, {&pixels, STORY_CARD, 0xc3}, {&set_padding, STORY_CARD, 0xd6},
-        {&corner, STORY_CARD, 0x125}, {&set_corners, STORY_CARD, 0x138}, {&add_border, STORY_CARD, 0x14b}, {&set_border, STORY_CARD, 0x181},
-        {&set_background, STORY_CARD, 0x1b7}, {&add_button, STORY_BUTTON, 0x9d}, {&box_to_element, STORY_BUTTON, 0xa9}, {&add_child, STORY_BOX, 0x76}};
+        {&theme, STORY_CARD, SYSTEM(0x25, 0x49)}, {&new_box, STORY_CARD, SYSTEM(0x90, 0xcb)}, {&pixels, STORY_CARD, SYSTEM(0xc3, 0x111)}, {&set_padding, STORY_CARD, SYSTEM(0xd6, 0x12c)},
+        {&corner, STORY_CARD, SYSTEM(0x125, 0x195)}, {&set_corners, STORY_CARD, SYSTEM(0x138, 0x1b0)}, {&add_border, STORY_CARD, SYSTEM(0x14b, 0x1c8)}, {&set_border, STORY_CARD, SYSTEM(0x181, 0x209)},
+        {&set_background, STORY_CARD, SYSTEM(0x1b7, 0x24a)}, {&add_button, STORY_BUTTON, SYSTEM(0x9d, 0xc3)}, {&box_to_element, STORY_BUTTON, SYSTEM(0xa9, 0xd0)}, {&add_child, STORY_BOX, SYSTEM(0x76, 0xa1)}};
     for (size_t i = 0; i < sizeof calls / sizeof *calls; i++) {
         void *found = rustcord_called(&functions[calls[i].function], calls[i].offset);
         if (!found) { rustcord_missing("Settings", "boxes"); return; }
         memcpy(calls[i].to, &found, sizeof found);
     }
-    section_to_element = rustcord_called(&functions[SECTION_USER], 0xd0);
+    make_element = rustcord_called(&functions[SECTION_USER], SYSTEM(0xd0, 0xfd));
     // Where the view keeps the open page: the function reads it before anything else of that kind, in one of two ways.
-    page_offset = rustcord_number(&functions[DRAW_PAGE], "41 8a 84 24|41 0f b6 84 24");
-    if (!section_to_element || !page_offset) { rustcord_missing("Settings", "open page"); return; }
+    page_offset = rustcord_number(&functions[DRAW_PAGE], SYSTEM("41 8a 84 24|41 0f b6 84 24", "8a 83"));
+    if (!make_element || !page_offset) { rustcord_missing("Settings", "open page"); return; }
     rustcord_replace(functions, FUNCTIONS);
     add_section();
 }
