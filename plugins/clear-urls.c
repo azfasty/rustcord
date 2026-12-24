@@ -10,8 +10,9 @@ __attribute__((visibility("hidden"))) size_t rustcord_unindent(char *text, size_
 __attribute__((visibility("hidden"))) char *rustcord_send_timestamps(const char *text, size_t len, size_t *new_len);
 static void *write_message(char *message, void *out);
 static Function function = {"new message to JSON",
-    "55 41 57 41 56 41 55 41 54 53 48 83 ec 68 49 89 f6 48 89 fb 48 8b 07 48 89 44 24 38 48 8b 47 10 48 89 44 24 "
-    "60", write_message, 0, NULL};
+    SYSTEM("55 41 57 41 56 41 55 41 54 53 48 83 ec 68 49 89 f6 48 89 fb 48 8b 07 48 89 44 24 38 48 8b 47 10 48 89 44 24 "
+    "60",
+        "41 57 41 56 41 55 41 54 56 57 55 53 48 83 ec ?? 48 89 d7 48 89 ce 48 8b 01 48 89 44 24 48 48 8b 41 10 48 89 44 24 70"), write_message, 0, NULL};
 
 // A * matches any ending.
 static const struct { const char *site, *name; } trackers[] = {
