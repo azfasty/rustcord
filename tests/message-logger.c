@@ -1,6 +1,5 @@
 #include "../plugins/message-logger.c"
 #include <assert.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 
 int rustcord_enabled[PLUGINS] = {[MESSAGE_LOGGER] = 1};
@@ -45,9 +44,10 @@ EventHandler rustcord_on(const char *event, EventHandler handler) {
     table[i].handler = handler;
     return before;
 }
+static uint64_t account[7] = {[6] = 7}; // With the id of the user.
 static void send(int i, const char *json) {
     Event event = {table[i].name, strlen(table[i].name), json, strlen(json)};
-    table[i].handler(NULL, NULL, &event, NULL);
+    table[i].handler(NULL, account, &event, NULL);
     assert(event.name == table[i].name && event.json == json);
 }
 static void parse(const char *json) { parse_hook(NULL, json, strlen(json), NULL, NULL, NULL); }
@@ -85,10 +85,10 @@ static int is_gray(int elsewhere, float width) {
 }
 // An element with a red text, laid out with other elements inside.
 static int layouts;
-static Size fake_layout(char *element, size_t a, size_t b, size_t c, size_t d, size_t e, double f, double g) {
+static Size fake_layout(char *element, size_t a, double f, size_t b, size_t c, size_t d, size_t e, double g) {
     Runs *runs = (Runs *)(element + 0xd0);
     assert(a == 1 && b == 2 && c == 3 && d == 4 && e == 5 && runs->runs[0].color[2] == 0.61f);
-    if (!layouts++) text_layout(element, a, b, c, d, e, f, g);
+    if (!layouts++) text_layout(element, a, f, b, c, d, e, g);
     return (Size){f, g};
 }
 static void fake_grow(Vec *menu) {
@@ -97,38 +97,42 @@ static void fake_grow(Vec *menu) {
 }
 static void fake_new_item(void *item, Text *text, int a, int b) { (void)a, (void)b; memcpy(item, text, sizeof *text); }
 static const char *label(const Vec *menu, size_t n) { return ((Text *)(menu->items + n * ITEM_SIZE + 0x20))->at; }
-static void fake_message_menu(Vec *out, const uint64_t *view, void *target, char *global, void *a, void *b, float width) {
+static void fake_message_menu(Vec *out, const uint64_t *view, void *target, char *global, float width, void *a, void *b) {
     (void)view, (void)target, (void)global, (void)a, (void)b;
     assert(width == 2.5f);
     *out = (Vec){0};
 }
 static char *fake_global(void *context) { return context; }
-// A menu with a submenu, which has the same view.
-static void fake_conversation_menu(Vec *out, void *items, size_t count, const uint64_t *view, void *context, void *(**list)(void *)) {
+static void fake_user_menu(Vec *out, void *a, size_t b, void *c, const uint64_t *user, void *context, void *(**list)(void *)) {
+    (void)a, (void)b, (void)c, (void)user, (void)context, (void)list;
     *out = (Vec){0};
     fake_grow(out);
     out->len = 2;
     for (int i = 0; i < 2; i++) *(Text *)(out->items + i * ITEM_SIZE + 0x20) = (Text){0x18, i ? "Mute" : "Mark As Read", 4};
-    if (!count) return;
-    Vec submenu;
-    conversation_menu(&submenu, items, count - 1, view, context, list);
-    assert(submenu.len == 2);
-    free(submenu.items);
 }
 static void fake_notify(void *handle, const uint64_t *event) { (void)handle; assert(event[0] == 9 && event[1] == 5); }
 
+static char drawn[256];
+static size_t fake_draw_letters(void *window, Letters *letters) {
+    (void)window;
+    sprintf(drawn + strlen(drawn), ":%.2f:%g]", letters->runs[0].color[2], letters->runs[1].color[1]);
+    return 5;
+}
+static void fake_draw_words(Paragraph *paragraph, void *window, void *context) {
+    (void)context;
+    Decoration runs[2] = {{.color = {0.67f, 0.07f, 0.94f, 1}}, {.color = {0.6f, 1, 0.8f, 1}}};
+    Letters letters = {.runs = runs, .count = 2};
+    sprintf(drawn + strlen(drawn), "[%zu,%zu", paragraph->words->len, paragraph->clipped->len);
+    assert(draw_letters(window, &letters) == 5 && letters.runs == runs && runs[0].color[2] == 0.94f);
+}
+static Word word(uint32_t kind, const char *text) {
+    Word word = {.kind = kind};
+    word.text[0] = strlen(text);
+    memcpy(word.text + 1, text, strlen(text));
+    return word;
+}
+
 static void test(void) {
-    char dir[] = "/tmp/rustcord-test-XXXXXX", path[256];
-    assert(mkdtemp(dir));
-    setenv("XDG_CONFIG_HOME", dir, 1);
-    snprintf(path, sizeof path, "%s/discord", dir);
-    assert(!mkdir(path, 0700));
-    strcat(path, "/phoenix");
-    assert(!mkdir(path, 0700));
-    strcat(path, "/accounts.json");
-    FILE *file = fopen(path, "w");
-    fputs("[{\"id\":\"7\"}]", file);
-    fclose(file);
     rustcord_start_message_logger();
     assert(ORIGINAL(COMMIT) && ORIGINAL(PAINT_IMAGE));
     ORIGINAL(PARSE) = fake_parse;
@@ -149,9 +153,10 @@ static void test(void) {
     send(1, "{\"id\":\"8388608\",\"channel_id\":\"2\"}");
     expect("\"content\":\"one " G "(edited)" G "\\ntwo " R "\"}");
 
-    // Own messages and bots are shown as they are.
-    const char *const plain[] = {"\"author\":{\"id\":\"7\"}", "\"author\":{\"id\":\"9\",\"bot\":true}", "\"x\":1"};
-    for (int i = 0; i < 3; i++) {
+    // Own messages and bots are shown as they are, and everything is before Discord tells who the user is.
+    const char *const plain[] = {"\"author\":{\"id\":\"7\"}", "\"author\":{\"id\":\"9\",\"bot\":true}", "\"x\":1", OTHER};
+    for (int i = 0; i < 4; i++) {
+        account[6] = i < 3 ? 7 : 0;
         char json[256];
         snprintf(json, sizeof json, "{\"id\":\"%d\",\"content\":\"one\",%s}", (3 + i) << 22, plain[i]);
         parse(json);
@@ -159,6 +164,7 @@ static void test(void) {
         send(3, json);
         expect(json);
     }
+    account[6] = 7;
 
     // What Phoenix parses while it applies our edit is not remembered; unknown and broken messages.
     rewriting = 1;
@@ -167,6 +173,9 @@ static void test(void) {
     send(1, "{\"id\":\"419430400\",\"channel_id\":\"2\"}");
     expect("\"channel_id\":\"2\",\"embeds\":");
     parse("{\"id\":\"419430400\",\"content\":\"\"}");
+    send(1, "{\"id\":\"419430400\",\"channel_id\":\"2\"}");
+    expect("\"content\":\"Message" R "deleted " R "\"}");
+    parse("{\"id\":\"419430400\",\"content\":\"ours " R "\"}"); // What we wrote comes back.
     send(1, "{\"id\":\"419430400\",\"channel_id\":\"2\"}");
     expect("\"content\":\"Message" R "deleted " R "\"}");
     calls = 0;
@@ -180,9 +189,9 @@ static void test(void) {
         memcpy(exact, broken[i], strlen(broken[i]));
         Event event = {"x", 1, exact, strlen(broken[i])};
         parse_hook(NULL, exact, strlen(broken[i]), NULL, NULL, NULL);
-        delete_hook(NULL, NULL, &event, NULL);
-        bulk_hook(NULL, NULL, &event, NULL);
-        update_hook(NULL, NULL, &event, NULL);
+        delete_hook(NULL, account, &event, NULL);
+        bulk_hook(NULL, account, &event, NULL);
+        update_hook(NULL, account, &event, NULL);
         free(exact);
     }
 
@@ -202,10 +211,24 @@ static void test(void) {
     ORIGINAL(TEXT_LAYOUT) = fake_layout;
     memcpy(element + 0xd0, &(Runs){&runs[1], 1}, sizeof(Runs));
     memcpy(element + 0xe0, &(Text){0x18, "c" R, 1 + strlen(R)}, sizeof(Text));
-    Size size = text_layout(element, 1, 2, 3, 4, 5, 6, 7);
+    Size size = text_layout(element, 1, 6, 2, 3, 4, 5, 7);
     assert(layouts == 2 && size.a == 6 && size.b == 7 && ((Runs *)(element + 0xd0))->runs == &runs[1] && runs[1].color[2] == 1);
     text.len = 1;
     assert(rustcord_runs((unsigned char *)&text, runs, 2).runs == runs);
+
+    // Word by word: a red line, one without a mark and a gray one. Links keep their color.
+    ORIGINAL(DRAW_WORDS) = fake_draw_words;
+    ORIGINAL(DRAW_LETTERS) = fake_draw_letters;
+    Word list_of_words[] = {word(TEXT_WORD, "a" R), word(0, ""), word(NEW_LINE, ""), word(TEXT_WORD, "b"), word(NEW_LINE, ""), word(NEW_LINE, ""), word(TEXT_WORD, "c"), word(TEXT_WORD, G)};
+    Vec words_of = {8, (char *)list_of_words, 8}, clipped = {3, "\0\0\1", 3};
+    Paragraph paragraph = {&words_of, &clipped};
+    draw_words(&paragraph, NULL, NULL);
+    assert(paragraph.words == &words_of && paragraph.clipped == &clipped && !line_color);
+    assert(!strcmp(drawn, "[3,3:0.61:1][2,0:0.94:1][1,0:0.94:1][2,0:0.51:1]"));
+    words_of.len = 0;
+    *drawn = 0;
+    draw_words(&paragraph, NULL, NULL);
+    assert(!strcmp(drawn, "[0,3:0.94:1]"));
 
     // Buttons and images: hide, show, clear.
     ORIGINAL(LOCK) = fake_lock;
@@ -220,21 +243,21 @@ static void test(void) {
     assert(is_gray(0, 100) && is_gray(1, 100) && !is_gray(0, 48));
     // Their menus.
     ORIGINAL(MESSAGE_MENU) = fake_message_menu;
-    ORIGINAL(CONVERSATION_MENU) = fake_conversation_menu;
+    ORIGINAL(USER_MENU) = fake_user_menu;
     ORIGINAL(NEW_ITEM) = fake_new_item;
     ORIGINAL(GROW) = fake_grow;
     ORIGINAL(GLOBAL) = fake_global;
     for (int n = 0; n < FUNCTIONS; n++) if (!ORIGINAL(n)) ORIGINAL(n) = fake; // Not called.
     Vec menu;
     char global[0x28] = {0};
-    message_menu(&menu, (uint64_t[20]){[18] = 5, [19] = 83886080}, NULL, global, NULL, NULL, 2.5f);
+    message_menu(&menu, (uint64_t[20]){[18] = 5, [19] = 83886080}, NULL, global, 2.5f, NULL, NULL);
     assert(menu.len == 2 && !strcmp(label(&menu, 0), "Toggle Deleted Highlight") && !strcmp(label(&menu, 1), "Clear Message History"));
     assert(*(uint16_t *)(menu.items + 0x20 + 0x1d8) == 0x11f && *(uint16_t *)(menu.items + ITEM_SIZE + 0x20 + 0x1d8) == 0x88);
     free(menu.items);
-    message_menu(&menu, (uint64_t[20]){[19] = 1}, NULL, global, NULL, NULL, 2.5f);
+    message_menu(&menu, (uint64_t[20]){[19] = 1}, NULL, global, 2.5f, NULL, NULL);
     assert(!menu.len);
     void *(*list[5])(void *) = {[4] = (void *(*)(void *))fake_global};
-    conversation_menu(&menu, NULL, 1, (uint64_t[57]){[56] = 5}, global, list);
+    user_menu(&menu, NULL, 1, NULL, (uint64_t[23]){1, 5}, global, list);
     assert(menu.len == 3 && !strcmp(label(&menu, 0), "Mark As Read") && !strcmp(label(&menu, 1), "Clear Message Log") && !strcmp(label(&menu, 2), "Mute"));
     free(menu.items);
 
@@ -254,7 +277,7 @@ static void test(void) {
     // Without the highlight, old versions stay.
     parse("{\"id\":\"88080384\",\"content\":\"one\"," OTHER "}");
     send(3, "{\"id\":\"88080384\",\"channel_id\":\"5\",\"content\":\"two\",\"edited_timestamp\":\"t\"," OTHER "}");
-    message_menu(&menu, (uint64_t[20]){[18] = 5, [19] = 88080384}, NULL, global, NULL, NULL, 2.5f);
+    message_menu(&menu, (uint64_t[20]){[18] = 5, [19] = 88080384}, NULL, global, 2.5f, NULL, NULL);
     assert(menu.len == 1 && !strcmp(label(&menu, 0), "Clear Message History"));
     free(menu.items);
     send(1, "{\"id\":\"88080384\",\"channel_id\":\"5\"}");
@@ -272,9 +295,6 @@ static void test(void) {
         snprintf(expected, sizeof expected, "%s %s", table[i].name, events[i]);
         assert(!strcmp(last, expected));
     }
-
-    unlink(path);
-    for (int i = 0; i < 3; i++) *strrchr(path, '/') = 0, rmdir(path);
 }
 
 int main(void) {
