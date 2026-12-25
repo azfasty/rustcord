@@ -1,0 +1,32 @@
+name: Windows
+# Compiles RustCord.exe and rustcord.dll, and publishes them. Every RustCord on Windows then updates itself from there.
+
+on:
+  push:
+    branches: [main]
+    paths: [plugins/**, windows/**, .github/workflows/windows.yml]
+  workflow_dispatch:
+
+concurrency: windows
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tests/run.sh
+      - name: Compile
+        run: |
+          python3 -m venv /tmp/zig
+          /tmp/zig/bin/pip install ziglang==0.17.1
+          ZIG=/tmp/zig/bin/python-zig windows/build.sh
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "windows-$GITHUB_RUN_NUMBER" build/windows/RustCord.exe build/windows/rustcord.dll build/windows/version \
+            --target "$GITHUB_SHA" --latest --title "RustCord for Windows" \
+            --notes "Download **RustCord.exe** and open it. It installs the rest, and keeps it up to date."

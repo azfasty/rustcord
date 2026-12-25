@@ -1,11 +1,13 @@
 # RustCord
 
-Plugins for the new Discord on Linux, the native client written in Rust. RustCord loads into the official client when it starts: there is no separate client, and Discord's files do not change.
+Plugins for the new Discord on Linux and Windows, the native client written in Rust. RustCord loads into the official client when it starts: there is no separate client, and Discord's files do not change.
 
 > [!IMPORTANT]
-> Made for Discord **2.0.102170**, and ready for the next version, **2.0.102191**. Linux x64 only. Discord updates can break plugins. You then get a notification that lists the ones that do not work.
+> Made for Discord **2.0.102170** on Windows, and up to **2.0.102204** on Linux. Both x64 only. Discord updates can break plugins. You then get a notification that lists the ones that do not work.
 
 ## Install
+
+### Linux
 
 You need gcc, git, curl and Discord installed from its package, not from Flatpak or Snap.
 
@@ -16,6 +18,17 @@ cd rustcord
 ```
 
 Quit Discord, then start it from the app menu. To remove RustCord, run `./install.sh --remove`.
+
+### Windows
+
+1. Download [RustCord.exe](https://github.com/azfasty/rustcord/releases/latest/download/RustCord.exe) and open it.
+2. Quit Discord, also next to the clock, then start it as you always do.
+
+To remove RustCord, open `RustCord.exe` again, or use the apps page of the Windows settings.
+
+RustCord is not signed, so Windows says that it does not know its publisher: More info, then Run anyway. An antivirus may not like it either, because it loads a library into another program. If you do not want to trust a file, [compile it yourself](#compile-it-for-windows).
+
+### Restarts and crashes
 
 RustCord stays when Discord restarts itself, with Ctrl+R or after an update. If Discord crashes twice in a row just after it started, it starts once without RustCord, so that an update can never lock you out.
 
@@ -41,7 +54,7 @@ Discord's settings get a RustCord section with three pages.
 | Block Discord Analytics | Stops the tracking events, the metrics and the crash reports |
 | Automatic Updates | Looks for a new version when Discord starts and every hour, and installs it |
 
-**Plugins** has a switch for each plugin. Your choices and your QuickCSS are in `~/.config/rustcord`.
+**Plugins** has a switch for each plugin. Your choices and your QuickCSS are in `~/.config/rustcord`, which is `%APPDATA%\rustcord` on Windows.
 
 **Profile Presets** is the page of [ProfilePresets](#profilepresets).
 
@@ -140,20 +153,36 @@ A preset has your display name and its style, pronouns, about me, avatar, banner
 
 - ClearURLs, Unindent and SendTimestamps do not change the messages you edit.
 - AnonymiseFileNames hides the name from other people, not from Discord.
-- The notifications need `notify-send`, and a desktop that lets you click them.
+- On Linux, the notifications need `notify-send`, and a desktop that lets you click them.
 - RelationshipNotifier keeps the names of your friends, servers and groups in `~/.config/rustcord`, only on your computer. It cannot know what you remove from another device, so it tells you that too.
 - NewSessions looks at the same list of devices as the Devices page of Discord's settings, every 15 minutes and when a device connects. The first time, it takes all of them as yours. Their codes are kept in `~/.config/rustcord`, only on your computer. If you do not know a device, log it out on that page and change your password.
 - ReadAllNotifications does what Mark As Read does on each server. Your private messages stay unread.
 
 ## How it works
 
-`install.sh` compiles `plugins/` into one library, and copies Discord's app menu entry to your home folder so that it preloads the library. In Discord, `plugins/rustcord.c` finds the functions that the plugins need by how their code starts, then sends their calls to the plugins. An update can change that code, which is why it can break them.
+On Linux, `install.sh` compiles `plugins/` into one library, and copies Discord's app menu entry to your home folder so that it preloads the library.
 
-`update.sh` is installed next to the library. It keeps its own copy of this repository, and runs `install.sh` from there when `plugins/` changes on GitHub.
+On Windows, `RustCord.exe` copies itself to `%LOCALAPPDATA%\RustCord` and downloads the library, `rustcord.dll`. Discord's shortcuts, its links and its entry in the startup apps then open Discord through `RustCord.exe`, which loads the library before Discord starts. Removing RustCord gives them back as they were.
+
+In Discord, `plugins/rustcord.c` finds the functions that the plugins need by how their code starts, then sends their calls to the plugins. An update can change that code, which is why it can break them.
+
+`update.sh` is installed next to the library. It keeps its own copy of this repository, and runs `install.sh` from there when `plugins/` changes on GitHub. On Windows, `RustCord.exe` downloads the files that [GitHub compiled](.github/workflows/windows.yml) from the same code, and checks their SHA-256.
 
 To add a plugin, put its `.c` file in `plugins/` and list it in `rustcord.h`, `rustcord.c` and `settings.c`.
 
 Run the tests with `./tests/run.sh`. They do not need Discord.
+
+### Compile it for Windows
+
+This works on Linux, also in WSL, with Python and git. The same code always gives the same files.
+
+```sh
+python3 -m venv zig
+zig/bin/pip install ziglang==0.17.1
+ZIG=$PWD/zig/bin/python-zig windows/build.sh
+```
+
+Copy `RustCord.exe` and `rustcord.dll` from `build/windows` to one folder of your computer, and open `RustCord.exe`. It installs that library, and never replaces it with an update.
 
 ## Support
 

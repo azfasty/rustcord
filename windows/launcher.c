@@ -113,7 +113,7 @@ static int update_files(int seconds) {
     text[len] = 0;
     works = works && write_text(in_folder(path, L"version"), text);
     DeleteFileW(in_folder(path, L"version.new"));
-    return works ? UPDATED : FAILED;
+    return !works ? FAILED : is_new[0] || is_new[1] ? UPDATED : UP_TO_DATE;
 }
 
 // At the start, Discord waits for it: at most once an hour, and not for long.
@@ -357,7 +357,7 @@ static int install(void) {
     } else {
         write_text(in_folder(path, L"version"), "new");
         int result = update(0);
-        if (result != UPDATED) return ask(result == UNREACHABLE ? L"GitHub did not answer. Try again later." : L"RustCord could not be downloaded. Try again later.", MB_ICONERROR), 1;
+        if (result != UPDATED && result != UP_TO_DATE) return ask(result == UNREACHABLE ? L"GitHub did not answer. Try again later." : L"RustCord could not be downloaded. Try again later.", MB_ICONERROR), 1;
     }
     write_entry();
     if (!change_everything(0) && !change_everything(1)) return ask(L"RustCord did not find a Discord shortcut in the Start menu, on the desktop or on the taskbar. Install Discord, then open this again.", MB_ICONWARNING), 1;
