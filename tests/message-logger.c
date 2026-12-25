@@ -103,19 +103,34 @@ static void fake_message_menu(Vec *out, const uint64_t *view, void *target, char
     *out = (Vec){0};
 }
 static char *fake_global(void *context) { return context; }
-// A menu with a submenu, which has the same view.
-static void fake_conversation_menu(Vec *out, void *items, size_t count, const uint64_t *view, void *context, void *(**list)(void *)) {
+static void fake_user_menu(Vec *out, void *a, size_t b, void *c, const uint64_t *user, void *context, void *(**list)(void *)) {
+    (void)a, (void)b, (void)c, (void)user, (void)context, (void)list;
     *out = (Vec){0};
     fake_grow(out);
     out->len = 2;
     for (int i = 0; i < 2; i++) *(Text *)(out->items + i * ITEM_SIZE + 0x20) = (Text){0x18, i ? "Mute" : "Mark As Read", 4};
-    if (!count) return;
-    Vec submenu;
-    conversation_menu(&submenu, items, count - 1, view, context, list);
-    assert(submenu.len == 2);
-    free(submenu.items);
 }
 static void fake_notify(void *handle, const uint64_t *event) { (void)handle; assert(event[0] == 9 && event[1] == 5); }
+
+static char drawn[256];
+static size_t fake_draw_letters(void *window, Letters *letters) {
+    (void)window;
+    sprintf(drawn + strlen(drawn), ":%.2f:%g]", letters->runs[0].color[2], letters->runs[1].color[1]);
+    return 5;
+}
+static void fake_draw_words(Paragraph *paragraph, void *window, void *context) {
+    (void)context;
+    Decoration runs[2] = {{.color = {0.67f, 0.07f, 0.94f, 1}}, {.color = {0.6f, 1, 0.8f, 1}}};
+    Letters letters = {.runs = runs, .count = 2};
+    sprintf(drawn + strlen(drawn), "[%zu,%zu", paragraph->words->len, paragraph->clipped->len);
+    assert(draw_letters(window, &letters) == 5 && letters.runs == runs && runs[0].color[2] == 0.94f);
+}
+static Word word(uint32_t kind, const char *text) {
+    Word word = {.kind = kind};
+    word.text[0] = strlen(text);
+    memcpy(word.text + 1, text, strlen(text));
+    return word;
+}
 
 static void test(void) {
     char dir[] = "/tmp/rustcord-test-XXXXXX", path[256];
@@ -169,6 +184,9 @@ static void test(void) {
     parse("{\"id\":\"419430400\",\"content\":\"\"}");
     send(1, "{\"id\":\"419430400\",\"channel_id\":\"2\"}");
     expect("\"content\":\"Message" R "deleted " R "\"}");
+    parse("{\"id\":\"419430400\",\"content\":\"ours " R "\"}"); // What we wrote comes back.
+    send(1, "{\"id\":\"419430400\",\"channel_id\":\"2\"}");
+    expect("\"content\":\"Message" R "deleted " R "\"}");
     calls = 0;
     send(2, "{\"ids\":[\"4194304\",\"8388608\"],\"channel_id\":\"2\"}");
     assert(calls == 2);
@@ -207,6 +225,20 @@ static void test(void) {
     text.len = 1;
     assert(rustcord_runs((unsigned char *)&text, runs, 2).runs == runs);
 
+    // Word by word: a red line, one without a mark and a gray one. Links keep their color.
+    ORIGINAL(DRAW_WORDS) = fake_draw_words;
+    ORIGINAL(DRAW_LETTERS) = fake_draw_letters;
+    Word list_of_words[] = {word(TEXT_WORD, "a" R), word(0, ""), word(NEW_LINE, ""), word(TEXT_WORD, "b"), word(NEW_LINE, ""), word(NEW_LINE, ""), word(TEXT_WORD, "c"), word(TEXT_WORD, G)};
+    Vec words_of = {8, (char *)list_of_words, 8}, clipped = {3, "\0\0\1", 3};
+    Paragraph paragraph = {&words_of, &clipped};
+    draw_words(&paragraph, NULL, NULL);
+    assert(paragraph.words == &words_of && paragraph.clipped == &clipped && !line_color);
+    assert(!strcmp(drawn, "[3,3:0.61:1][2,0:0.94:1][1,0:0.94:1][2,0:0.51:1]"));
+    words_of.len = 0;
+    *drawn = 0;
+    draw_words(&paragraph, NULL, NULL);
+    assert(!strcmp(drawn, "[0,3:0.94:1]"));
+
     // Buttons and images: hide, show, clear.
     ORIGINAL(LOCK) = fake_lock;
     ORIGINAL(LOOKUP) = fake_lookup;
@@ -220,7 +252,7 @@ static void test(void) {
     assert(is_gray(0, 100) && is_gray(1, 100) && !is_gray(0, 48));
     // Their menus.
     ORIGINAL(MESSAGE_MENU) = fake_message_menu;
-    ORIGINAL(CONVERSATION_MENU) = fake_conversation_menu;
+    ORIGINAL(USER_MENU) = fake_user_menu;
     ORIGINAL(NEW_ITEM) = fake_new_item;
     ORIGINAL(GROW) = fake_grow;
     ORIGINAL(GLOBAL) = fake_global;
@@ -234,7 +266,7 @@ static void test(void) {
     message_menu(&menu, (uint64_t[20]){[19] = 1}, NULL, global, NULL, NULL, 2.5f);
     assert(!menu.len);
     void *(*list[5])(void *) = {[4] = (void *(*)(void *))fake_global};
-    conversation_menu(&menu, NULL, 1, (uint64_t[57]){[56] = 5}, global, list);
+    user_menu(&menu, NULL, 1, NULL, (uint64_t[23]){1, 5}, global, list);
     assert(menu.len == 3 && !strcmp(label(&menu, 0), "Mark As Read") && !strcmp(label(&menu, 1), "Clear Message Log") && !strcmp(label(&menu, 2), "Mute"));
     free(menu.items);
 

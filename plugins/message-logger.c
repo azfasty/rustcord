@@ -3,14 +3,11 @@
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <inttypes.h>
-#include <link.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
-#include <unistd.h>
 #include "json.h"
 #include "rustcord.h"
 
@@ -54,10 +51,17 @@ static void store(uint64_t id, char *content) {
     message->content = content;
 }
 
+// Red or gray if the text holds a mark.
+static const float *mark_color(const char *data, size_t len) {
+    static const float red[4] = {0, 0.85f, 0.61f, 1}, gray[4] = {0.65f, 0.04f, 0.51f, 1};
+    return memmem(data, len, RED_MARK, strlen(RED_MARK)) ? red : memmem(data, len, GRAY_MARK, strlen(GRAY_MARK)) ? gray : NULL;
+}
+
 static void remember(Span json) {
     uint64_t id = number(get(json, "id"));
     Span content = get(json, "content");
-    if (!id || !is_string(content)) return;
+    // What we wrote can come back, in the message a reply shows for example.
+    if (!id || !is_string(content) || mark_color(content.at, content.len)) return;
     pthread_mutex_lock(&lock);
     store(id, unquoted(content));
     pthread_mutex_unlock(&lock);
@@ -235,16 +239,25 @@ _Static_assert(sizeof(Run) == 144, "gpui's TextRun is 144 bytes");
 static void *parse_hook(void *out, const char *json, size_t len, void *a, void *b, void *c);
 typedef struct { double a, b; } Size;
 static Size text_layout(char *element, size_t a, size_t b, size_t c, size_t d, size_t e, double f, double g);
-static void *paint_image(char *window, const float *bounds, void *a, void *b, void *image, size_t frame, int grayscale);
+static void *paint_image(char *window, const float *bounds, void *a, void *b, void *image, size_t frame, unsigned char grayscale);
 static void remove_hook(size_t a, size_t b, size_t c, size_t d, size_t e, size_t f);
 typedef struct { size_t capacity; char *items; size_t len; } Vec; // Rust's.
 static Vec *message_menu(Vec *out, const uint64_t *view, void *target, char *global, void *a, void *b, float width);
+typedef struct { uint32_t kind; char place[0x2c]; unsigned char text[24]; char style[0x38]; } Word;
+enum { TEXT_WORD = 2, NEW_LINE = 4 }; // Kinds of words.
+typedef struct { Vec *words, *clipped; } Paragraph; // The start of it. Clipped has a byte for each word.
+typedef struct { char background[0x4c]; float color[4]; } Decoration;
+typedef struct { void *height, *layout; Decoration *runs; size_t count; } Letters; // The start of it.
+_Static_assert(sizeof(Word) == 0x80 && offsetof(Word, text) == 0x30 && sizeof(Decoration) == 0x5c, "Phoenix's sizes");
+static void draw_words(Paragraph *paragraph, void *window, void *context);
+static size_t draw_letters(void *window, Letters *letters);
 static Vec *channel_menu(Vec *out, uint64_t channel, const char *a, size_t b, void *window, void *context);
 static Vec *dm_menu(Vec *out, uint64_t channel, size_t flag, void *context);
-static Vec *conversation_menu(Vec *out, void *items, size_t count, const uint64_t *view, void *context, void *(**functions)(void *));
+static Vec *group_menu(Vec *out, uint64_t channel, void *context);
+static Vec *user_menu(Vec *out, void *a, size_t b, void *c, const uint64_t *user, void *context, void *(**functions)(void *));
 extern char rustcord_shape_text[], rustcord_shape_line[]; // In assembly, below.
 
-enum { SHAPE_TEXT, SHAPE_LINE, TEXT_LAYOUT, PARSE, PAINT_IMAGE, REMOVE, MESSAGE_MENU, CHANNEL_MENU, DM_MENU, CONVERSATION_MENU, NEW_ITEM, GROW, GLOBAL, LOOKUP, DISPATCH, LOCK, COMMIT, NOTIFY, DROP_IDS, FUNCTIONS };
+enum { SHAPE_TEXT, SHAPE_LINE, TEXT_LAYOUT, PARSE, PAINT_IMAGE, REMOVE, MESSAGE_MENU, CHANNEL_MENU, DM_MENU, GROUP_MENU, USER_MENU, DRAW_WORDS, DRAW_LETTERS, NEW_ITEM, GROW, GLOBAL, LOOKUP, DISPATCH, LOCK, COMMIT, NOTIFY, DROP_IDS, FUNCTIONS };
 // The menus and the layout start with 17 bytes that can be moved: six pushes, then the stack pointer.
 __attribute__((visibility("hidden"))) Function rustcord_functions[FUNCTIONS] = {
     [SHAPE_TEXT] = {"shape a text",
@@ -277,9 +290,18 @@ __attribute__((visibility("hidden"))) Function rustcord_functions[FUNCTIONS] = {
     [DM_MENU] = {"menu of a direct message",
         "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 89 d5 49 89 f6 49 89 fc 48 89 b4 24 10 01 00 00 48 89 4c "
         "24 30 48 89 cf", dm_menu, 17, NULL},
-    [CONVERSATION_MENU] = {"menu of a conversation",
-        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c7 49 89 cc 48 89 d3 49 89 f5 48 89 7c 24 28 48 c7 "
-        "c5 ff ff ff ff 80 b9 ca 01 00 00 01", conversation_menu, 17, NULL},
+    [GROUP_MENU] = {"menu of a group",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 c7 04 24 00 00 00 00 48 81 ec ?? ?? ?? ?? 48 89 d3 49 "
+        "89 f6 48 89 7c 24 38 48 89 d7 ff 15 ?? ?? ?? ?? 48 89 c7 ff 15 ?? ?? ?? ?? 48 8b 00 f0 48 ff 00", group_menu, 17, NULL},
+    [USER_MENU] = {"menu of a user",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 4d 89 c5 49 89 cf 49 89 f4 48 89 fb 48 8b ac 24 ?? ?? ?? "
+        "?? 48 89 54 24 18 48 85 d2", user_menu, 17, NULL},
+    [DRAW_WORDS] = {"draw words",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 8b 07 48 8b 68 10 48 85 ed 0f 84 ?? ?? ?? ?? 48 89 d3 49 89 f6 4c "
+        "8b 78 08 48 c1 e5 07", draw_words, 17, NULL},
+    [DRAW_LETTERS] = {"draw letters",
+        "55 41 57 41 56 41 55 41 54 53 48 81 ec ?? ?? ?? ?? 48 89 f3 49 89 fc 4c 8d b7 ?? ?? 00 00 4c 89 f7 ff 15 ?? ?? "
+        "?? ?? f3 41 0f 10 84 24 ?? ?? 00 00 48 8b 03", draw_letters, 17, NULL},
     [NEW_ITEM] = {"new menu item",
         "48 89 f8 40 b7 ff 40 88 b8 a8 00 00 00 0f 10 06 0f 11 80 90 00 00 00 48 8b 76 10", NULL, 0, NULL},
     [GROW] = {"grow a menu",
@@ -313,9 +335,15 @@ static void *parse_hook(void *out, const char *json, size_t len, void *a, void *
     return ((void *(*)(void *, const char *, size_t, void *, void *, void *))ORIGINAL(PARSE))(out, json, len, a, b, c);
 }
 
+// gpui's SharedString: inline, static or reference counted.
+static Span shared_string(const unsigned char *text) {
+    if (text[0] <= 0x17) return (Span){(const char *)text + 1, text[0]};
+    if (text[0] > 0x19) return (Span){0};
+    return (Span){*(const char **)(text + 8) + (text[0] == 0x19 ? 16 : 0), *(size_t *)(text + 16)};
+}
+
 // Returns whether a color changes. Only writes if out is set.
 static int color_lines(const char *data, size_t len, const Run *runs, size_t count, Run *out, size_t *written) {
-    static const float red[4] = {0, 0.85f, 0.61f, 1}, gray[4] = {0.65f, 0.04f, 0.51f, 1};
     size_t at = 0, start = 0, stop = 0;
     const float *color = NULL;
     int changes = 0;
@@ -325,16 +353,15 @@ static int color_lines(const char *data, size_t len, const Run *runs, size_t cou
                 const char *newline = memchr(data + at, '\n', len - at);
                 start = at;
                 stop = newline ? (size_t)(newline - data) + 1 : len;
-                color = memmem(data + start, stop - start, RED_MARK, strlen(RED_MARK)) ? red
-                    : memmem(data + start, stop - start, GRAY_MARK, strlen(GRAY_MARK)) ? gray : NULL;
+                color = mark_color(data + start, stop - start);
             }
             size_t size = at < stop && stop - at < left ? stop - at : left;
-            if (color && memcmp(runs[i].color, color, sizeof red)) changes = 1;
+            if (color && memcmp(runs[i].color, color, sizeof runs[i].color)) changes = 1;
             if (out) {
                 Run *run = &out[(*written)++];
                 *run = runs[i];
                 run->len = size;
-                if (color) memcpy(run->color, color, sizeof red);
+                if (color) memcpy(run->color, color, sizeof run->color);
             }
             at += size;
             left -= size;
@@ -350,22 +377,19 @@ __attribute__((visibility("hidden"))) Runs rustcord_runs(const unsigned char *te
     static _Thread_local Run *copy;
     static _Thread_local size_t capacity;
     if (laying_out) return (Runs){runs, count}; // The copy is in use, and already has the colors.
-    // gpui's SharedString: inline, static or reference counted.
-    const char *data = text[0] <= 0x17 ? (char *)text + 1 : *(char **)(text + 8) + (text[0] == 0x19 ? 16 : 0);
-    size_t len = text[0] <= 0x17 ? text[0] : *(size_t *)(text + 16), written = 0;
-    if (text[0] > 0x19) return (Runs){runs, count};
+    Span string = shared_string(text);
+    size_t written = 0;
     // These functions call each other while the outer one reads the copy, but then nothing changes.
-    if (!memmem(data, len, RED_MARK, strlen(RED_MARK)) && !memmem(data, len, GRAY_MARK, strlen(GRAY_MARK))) return (Runs){runs, count};
-    if (!color_lines(data, len, runs, count, NULL, NULL)) return (Runs){runs, count};
+    if (!string.len || !mark_color(string.at, string.len) || !color_lines(string.at, string.len, runs, count, NULL, NULL)) return (Runs){runs, count};
     size_t needed = count + 1;
-    for (size_t i = 0; i < len; i++) needed += data[i] == '\n';
+    for (size_t i = 0; i < string.len; i++) needed += string.at[i] == '\n';
     if (needed > capacity) {
         Run *bigger = realloc(copy, needed * sizeof *copy);
         if (!bigger) return (Runs){runs, count};
         copy = bigger;
         capacity = needed;
     }
-    color_lines(data, len, runs, count, copy, &written);
+    color_lines(string.at, string.len, runs, count, copy, &written);
     return (Runs){copy, written};
 }
 
@@ -379,6 +403,54 @@ static Size text_layout(char *element, size_t a, size_t b, size_t c, size_t d, s
     laying_out = outer;
     *runs = saved;
     return size;
+}
+
+// Texts with a mention, a link or an emoji are drawn word by word, without their runs. A mark colors its
+// line: each one is drawn on its own, and the letters drawn meanwhile change color.
+static _Thread_local const float *line_color;
+
+static const float *words_color(const Word *words, size_t count) {
+    const float *color = NULL;
+    for (size_t i = 0; i < count && !color; i++) {
+        Span text = words[i].kind == TEXT_WORD ? shared_string(words[i].text) : (Span){0};
+        if (text.len) color = mark_color(text.at, text.len);
+    }
+    return color;
+}
+
+static void draw_words(Paragraph *paragraph, void *window, void *context) {
+    void (*original)(Paragraph *, void *, void *) = ORIGINAL(DRAW_WORDS);
+    Paragraph all = *paragraph;
+    const Word *words = (const Word *)all.words->items;
+    size_t count = all.words->len, clipped = all.clipped->len;
+    if (!words_color(words, count)) { original(paragraph, window, context); return; }
+    const float *outer = line_color;
+    for (size_t start = 0, stop; start < count; start = stop) {
+        for (stop = start; stop < count && words[stop++].kind < NEW_LINE;);
+        Vec line = {stop - start, (char *)&words[start], stop - start};
+        Vec line_clipped = {0, all.clipped->items + start, clipped > start ? clipped - start : 0};
+        const float *color = words_color(&words[start], stop - start);
+        *paragraph = (Paragraph){&line, &line_clipped};
+        line_color = color ? color : outer;
+        original(paragraph, window, context);
+    }
+    line_color = outer;
+    *paragraph = all;
+}
+
+// Only changes the color of plain text: links and mentions keep theirs.
+static size_t draw_letters(void *window, Letters *letters) {
+    size_t (*original)(void *, Letters *) = ORIGINAL(DRAW_LETTERS), size = letters->count * sizeof *letters->runs;
+    Decoration *before = letters->runs, *runs = line_color && size ? malloc(size) : NULL;
+    if (!runs) return original(window, letters);
+    memcpy(runs, before, size);
+    for (size_t i = 0; i < letters->count; i++)
+        if (runs[i].color[1] < 0.25f) memcpy(runs[i].color, line_color, sizeof runs[i].color);
+    letters->runs = runs;
+    size_t result = original(window, letters);
+    letters->runs = before;
+    free(runs);
+    return result;
 }
 
 // Rust values, as Phoenix lays them out.
@@ -491,40 +563,40 @@ static Vec *message_menu(Vec *out, const uint64_t *view, void *target, char *glo
 }
 
 // Runs on every frame while a menu is open, so it goes over the cache only once.
-static uint64_t find_logs(const uint64_t *channels, int count) {
-    for (size_t i = 0; i < sizeof cache / sizeof *cache; i++) {
-        if (!is_logged(&cache[i]) || !cache[i].channel) continue;
-        for (int j = 0; j < count; j++) if (cache[i].channel == channels[j]) return channels[j];
-    }
+static int has_logs(uint64_t channel) {
+    for (size_t i = 0; channel && i < sizeof cache / sizeof *cache; i++) if (cache[i].channel == channel && is_logged(&cache[i])) return 1;
     return 0;
 }
 
 static void add_channel_item(Vec *menu, uint64_t channel, char *global) {
-    if (!menu->len || menu->len > menu->capacity || !can_add_items()) return;
+    if (!has_logs(channel) || !menu->len || menu->len > menu->capacity || !can_add_items()) return;
     app = *(void **)(global + 0x20);
     add_item(menu, 1, "Clear Message Log", NO_ICON, 1, CLEAR_CHANNEL, channel); // After "Mark As Read".
 }
 
 static Vec *channel_menu(Vec *out, uint64_t channel, const char *a, size_t b, void *window, void *context) {
     ((void (*)(Vec *, uint64_t, const char *, size_t, void *, void *))ORIGINAL(CHANNEL_MENU))(out, channel, a, b, window, context);
-    if (find_logs(&channel, 1)) add_channel_item(out, channel, ((char *(*)(void *))ORIGINAL(GLOBAL))(context));
+    add_channel_item(out, channel, ((char *(*)(void *))ORIGINAL(GLOBAL))(context));
     return out;
 }
 
 static Vec *dm_menu(Vec *out, uint64_t channel, size_t flag, void *context) {
     ((void (*)(Vec *, uint64_t, size_t, void *))ORIGINAL(DM_MENU))(out, channel, flag, context);
-    if (find_logs(&channel, 1)) add_channel_item(out, channel, ((char *(*)(void *))ORIGINAL(GLOBAL))(context));
+    add_channel_item(out, channel, ((char *(*)(void *))ORIGINAL(GLOBAL))(context));
     return out;
 }
 
-// One of the 57 words of the view is the channel id. Submenus come from the same function.
-static Vec *conversation_menu(Vec *out, void *items, size_t count, const uint64_t *view, void *context, void *(**functions)(void *)) {
-    static _Thread_local int depth;
-    uint64_t channel = depth ? 0 : find_logs(view, 57);
-    depth++;
-    ((void (*)(Vec *, void *, size_t, const uint64_t *, void *, void *))ORIGINAL(CONVERSATION_MENU))(out, items, count, view, context, functions);
-    depth--;
-    if (channel) add_channel_item(out, channel, functions[4](context));
+static Vec *group_menu(Vec *out, uint64_t channel, void *context) {
+    ((void (*)(Vec *, uint64_t, void *))ORIGINAL(GROUP_MENU))(out, channel, context);
+    add_channel_item(out, channel, ((char *(*)(void *))ORIGINAL(GLOBAL))(context));
+    return out;
+}
+
+// The user may come with a channel.
+static Vec *user_menu(Vec *out, void *a, size_t b, void *c, const uint64_t *user, void *context, void *(**functions)(void *)) {
+    uint64_t channel = *(const unsigned char *)user ? user[1] : 0;
+    ((void (*)(Vec *, void *, size_t, void *, const uint64_t *, void *, void *))ORIGINAL(USER_MENU))(out, a, b, c, user, context, functions);
+    add_channel_item(out, channel, functions[4](context));
     return out;
 }
 
@@ -536,7 +608,7 @@ static void remove_hook(size_t a, size_t b, size_t c, size_t d, size_t e, size_t
 // The window keeps the ids of the elements being drawn, 40 bytes each: up to 32 in place, or else
 // elsewhere. Small images stay colored, since they can be avatars or emojis.
 static int ids_place;
-static void *paint_image(char *window, const float *bounds, void *a, void *b, void *image, size_t frame, int grayscale) {
+static void *paint_image(char *window, const float *bounds, void *a, void *b, void *image, size_t frame, unsigned char grayscale) {
     const char *ids = window + ids_place;
     size_t count = *(const size_t *)(ids + 0x500);
     if (count > 32) count = *(const size_t *)(ids + 8), ids = *(char *const *)ids;
@@ -548,7 +620,7 @@ static void *paint_image(char *window, const float *bounds, void *a, void *b, vo
         grayscale = id && message->id == id && message->deleted && !message->plain;
     }
     pthread_mutex_unlock(&lock);
-    return ((void *(*)(char *, const float *, void *, void *, void *, size_t, int))ORIGINAL(PAINT_IMAGE))(window, bounds, a, b, image, frame, grayscale);
+    return ((void *(*)(char *, const float *, void *, void *, void *, size_t, unsigned char))ORIGINAL(PAINT_IMAGE))(window, bounds, a, b, image, frame, grayscale);
 }
 
 // Keeps every argument and only replaces the runs (rcx and r8). The original is 32 bytes into a Function.
